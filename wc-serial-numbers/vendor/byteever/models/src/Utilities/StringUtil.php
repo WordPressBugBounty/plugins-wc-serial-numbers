@@ -54,7 +54,7 @@ class StringUtil
      */
     public static function singularize(string $subject): string
     {
-        return (string) preg_replace(array('/ies$/', '/ves$/', '/(?!s)es$/', '/s$/'), array('y', 'f', '', ''), $subject);
+        return self::inflect($subject, array('/([^aeiou])ies$/' => '$1y', '/sses$/' => 'ss', '/([xz]|ch|sh)es$/' => '$1', '/([^su])s$/' => '$1'));
     }
     /**
      * Pluralize a string.
@@ -65,7 +65,25 @@ class StringUtil
      */
     public static function pluralize(string $subject): string
     {
-        return (string) preg_replace(array('/y$/', '/f$/', '/fe$/', '/o$/', '/$/'), array('ies', 'ves', 'ves', 'oes', 's'), self::singularize($subject));
+        return self::inflect($subject, array('/([^aeiou])y$/' => '$1ies', '/(s|x|z|ch|sh)$/' => '$1es', '/$/' => 's'));
+    }
+    /**
+     * Apply the first matching rule to a string.
+     *
+     * @since 1.0.1
+     * @param string                $subject The string to inflect.
+     * @param array<string, string> $rules   Replacements keyed by pattern, in priority order.
+     * @return string
+     */
+    protected static function inflect(string $subject, array $rules): string
+    {
+        foreach ($rules as $pattern => $replacement) {
+            $result = (string) preg_replace($pattern, $replacement, $subject, 1, $count);
+            if ($count > 0) {
+                return $result;
+            }
+        }
+        return $subject;
     }
     /**
      * Limit a string to a maximum length with an optional ending.

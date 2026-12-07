@@ -3,11 +3,9 @@
 namespace WooCommerceSerialNumbers\B8\Models;
 
 use ArrayAccess;
+use WooCommerceSerialNumbers\B8\Models\Relations\BelongsTo;
 use WooCommerceSerialNumbers\B8\Models\Traits\RelationsTrait;
 use WooCommerceSerialNumbers\B8\Models\Traits\AttributesTrait;
-use WooCommerceSerialNumbers\B8\Models\Traits\CacheableTrait;
-use WooCommerceSerialNumbers\B8\Models\Traits\HookableTrait;
-use WooCommerceSerialNumbers\B8\Models\Utilities\StringUtil;
 defined('ABSPATH') || exit;
 /**
  * Abstract Model class.
@@ -19,58 +17,10 @@ defined('ABSPATH') || exit;
  *
  * @implements ArrayAccess<string, mixed>
  */
-abstract class Model implements ArrayAccess
+abstract class Model extends Table implements ArrayAccess
 {
     use AttributesTrait;
-    use CacheableTrait;
-    use HookableTrait;
     use RelationsTrait;
-    /**
-     * The table associated with the model.
-     *
-     * @example 'accounts', 'transactions'
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $table;
-    /**
-     * The primary key for the model.
-     *
-     * @example 'id', 'account_id'
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $primary_key = 'id';
-    /**
-     * The table columns of the model.
-     *
-     * @example ['id', 'name', 'email', 'created_at']
-     *
-     * @since 1.0.0
-     * @var array<int, string>
-     */
-    protected $columns = array();
-    /**
-     * Default query variables passed to the Query class.
-     *
-     * @example ['orderby' => 'created_at', 'order' => 'DESC']
-     * @example ['status' => 'active', 'per_page' => 25]
-     *
-     * @since 1.0.0
-     * @var array<string, mixed>
-     */
-    protected $query_vars = array();
-    /**
-     * The searchable attributes.
-     *
-     * @example ['name', 'email', 'description']
-     *
-     * @since 1.0.0
-     * @var array<int, string>
-     */
-    protected $searchable = array();
     /**
      * Attributes that have transition effects when changed.
      *
@@ -81,35 +31,21 @@ abstract class Model implements ArrayAccess
      */
     protected $transitionable = array();
     /**
-     * Object type for hooks.
+     * The column that names each row's subtype.
      *
-     * @since 1.0.0
+     * @example 'type', 'post_type', 'taxonomy'
+     *
+     * @since 2.1.1
      * @var string
      */
-    protected $object_type;
+    protected $subtype_column = '';
     /**
-     * Meta type declaration for the object.
+     * Subtypes of the model, mapped to their model class.
      *
-     * @example 'account', 'transaction' or false
-     *
-     * @since 1.0.0
-     * @var string|false
+     * @since 2.1.1
+     * @var array<string, class-string<Model>>
      */
-    protected $meta_type = false;
-    /**
-     * The cache group for the object type.
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $cache_group;
-    /**
-     * Hook prefix for the model.
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $hook_prefix;
+    protected static $subtype_map = array();
     /**
      * The name of the "created at" column.
      *
@@ -132,16 +68,8 @@ abstract class Model implements ArrayAccess
      */
     const CREATED_BY = false;
     /**
-     * Static instances cache for performance.
-     *
-     * @example ['Account' => [...], 'Transaction' => [...]]
-     *
-     * @since 1.0.0
-     * @var array<string, array<string, mixed>>
-     */
-    private static $instances = array();
-    /**
      * Find an object by column or create a new instance.
+     * An id given in the attributes loads that existing row and fills it; relations' make() and insert() rely on this.
      *
      * @since 1.0.0
      *
@@ -160,7 +88,9 @@ abstract class Model implements ArrayAccess
     {
         $model = new static();
         $primary_key = $model->get_primary_key();
-        if ($attributes instanceof static && $attributes->exists()) {
+        if ($attributes instanceof static && ($attributes->exists() || null === $search)) {
+            return $attributes;
+        } elseif ($attributes instanceof self) {
             $attributes = $attributes->get_attributes();
         } elseif (is_object($attributes)) {
             $attributes = get_object_vars($attributes);
@@ -217,7 +147,7 @@ abstract class Model implements ArrayAccess
      * @param array<int|string, mixed>|string|null $search   Search column name or additional values.
      * @param bool                                 $wp_error Whether to return a WP_Error on failure.
      *
-     * @return static|false|\WP_Error The model instance on success, false on failure.
+     * @return ($wp_error is true ? static|\WP_Error : static|false) The model instance on success.
      */
     public static function insert($data, $search = null, $wp_error = true)
     {
@@ -233,9 +163,9 @@ abstract class Model implements ArrayAccess
      *
      * @since 1.0.0
      *
-     * @param array<string, mixed>|null $args The query arguments.
+     * @param array<string, mixed>|string|null $args Query vars as an array or query string.
      *
-     * @return ($args is null ? Query : array<int, mixed>|int) Query object, or the items/count when args are given.
+     * @return ($args is null ? Query<static> : array<int, mixed>|int) Query object, or the items/count when args are given.
      */
     public static function query($args = null)
     {
@@ -246,14 +176,13 @@ abstract class Model implements ArrayAccess
      *
      * @since 1.0.0
      *
-     * @param array<string, mixed>|null $args The query arguments.
+     * @param array<string, mixed>|string|null $args Query vars as an array or query string.
      *
      * @return int
      */
     public static function count($args = null)
     {
-        $args = wp_parse_args(array('count' => true), (array) $args);
-        return (int) static::query($args);
+        return static::query()->set(is_null($args) ? array() : $args)->count();
     }
     /**
      * Create a new model instance.
@@ -262,7 +191,7 @@ abstract class Model implements ArrayAccess
      */
     public function __construct($attributes = array())
     {
-        $this->initialize();
+        parent::__construct();
         $this->fill($attributes);
         $this->sync_original();
     }
@@ -278,29 +207,44 @@ abstract class Model implements ArrayAccess
         }
     }
     /**
-     * Only store the object primary key to avoid serializing the data object instance.
+     * Store the model's data and unsaved changes, not its configuration.
      *
      * @since 1.0.0
      * @return array
      */
     public function __sleep()
     {
-        return array('attributes');
+        return array('attributes', 'original', 'metadata', 'exists');
     }
     /**
-     * Re-run the constructor with the object primary key.
+     * Restore the model's configuration around the stored data and unsaved changes.
      *
-     * If the object no longer exists, remove the ID.
+     * A stored record that no longer exists comes back without its id. A model stored with its
+     * attributes only, as earlier versions did, is read from its row again.
      *
      * @since 1.0.0
      * @return void
      */
     public function __wakeup()
     {
-        try {
-            $this->__construct($this->get_key_value());
-        } catch (\Exception $e) {
-            $this->set($this->primary_key, null);
+        $model = empty($this->original) ? static::find($this->get_key_value()) : null;
+        if ($model) {
+            foreach (get_object_vars($model) as $key => $value) {
+                $this->{$key} = $value;
+            }
+            return;
+        }
+        $model = new static();
+        foreach (array_diff(array_keys(get_object_vars($model)), $this->__sleep()) as $key) {
+            $this->{$key} = $model->{$key};
+        }
+        if (empty($this->original)) {
+            $this->attributes = array_merge($model->attributes, $this->attributes, array($this->primary_key => null));
+            $this->metadata = $model->metadata;
+            $this->sync_original();
+        } elseif ($this->exists && !static::find($this->get_key_value())) {
+            $this->exists = false;
+            $this->attributes[$this->primary_key] = null;
         }
     }
     /**
@@ -311,8 +255,8 @@ abstract class Model implements ArrayAccess
      */
     public function __clone()
     {
-        $this->set($this->get_primary_key(), null);
         $this->exists = false;
+        $this->set($this->get_primary_key(), null);
         $this->original = $this->attributes;
         return $this;
     }
@@ -371,111 +315,61 @@ abstract class Model implements ArrayAccess
         $this->set($key, null);
     }
     /**
-     * Initialize the model instance.
-     *
-     * Manages caching and property assignment for model instances.
-     * Checks for cached instances and calls bootstrap if needed.
+     * Magic method to start a query with one of the model's scopes.
      *
      * @since 1.0.0
-     * @return void
+     *
+     * @param string            $name      The scope name, without the scope_ prefix.
+     * @param array<int, mixed> $arguments The scope arguments after the query.
+     *
+     * @return Query<static>
+     * @throws \BadMethodCallException When the model has no such scope.
      */
-    protected function initialize()
+    public function __call(string $name, array $arguments)
     {
-        $class = static::class;
-        $exclude = array('original', 'relations');
-        if (!isset(self::$instances[$class])) {
-            $original = get_object_vars($this);
-            $this->bootstrap();
-            /**
-             * Fires when bootstrapping a model for meta key registration.
-             *
-             * Allows external code to register meta keys for the model.
-             *
-             * @since 1.0.0
-             *
-             * @param static $model The model instance.
-             */
-            $this->do_action('init', $this);
-            foreach (get_object_vars($this) as $prop => $value) {
-                if (!in_array($prop, $exclude, true) && (!array_key_exists($prop, $original) || $original[$prop] !== $value)) {
-                    self::$instances[$class][$prop] = $value;
-                }
-            }
+        if (!method_exists($this, 'scope_' . $name)) {
+            throw new \BadMethodCallException(esc_html(sprintf('Call to undefined method %s::%s()', static::class, $name)));
         }
-        if (isset(self::$instances[$class])) {
-            foreach (self::$instances[$class] as $prop => $value) {
-                if (property_exists($this, $prop) && !empty($prop)) {
-                    $this->{$prop} = $value;
-                }
-            }
-        }
-        $this->attributes = array_merge(array_fill_keys($this->columns, null), $this->attributes);
+        return static::query()->{$name}(...$arguments);
     }
     /**
      * Bootstrap the model's attributes and settings.
      *
+     * @since 1.0.0
      * @return void
      */
     protected function bootstrap()
     {
         global $wpdb;
-        $class_name = basename(str_replace('\\', '/', static::class));
-        if (empty($this->object_type)) {
-            $this->object_type = strtolower($class_name);
-        }
-        if (empty($this->cache_group)) {
-            $this->cache_group = StringUtil::pluralize($this->object_type);
-        }
-        if (empty($this->hook_prefix)) {
-            $this->hook_prefix = strtolower($class_name);
-        }
-        if (empty($this->table)) {
-            $this->table = StringUtil::snake(StringUtil::pluralize($class_name));
-        }
-        $this->table = sanitize_text_field($this->table);
+        parent::bootstrap();
         if (empty($this->columns)) {
-            $this->columns = wp_list_pluck(
-                $wpdb->get_results("DESCRIBE {$wpdb->prefix}{$this->table}"),
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is from model property.
-                'Field'
-            );
+            $this->columns = array_fill_keys(wp_list_pluck($wpdb->get_results($wpdb->prepare('DESCRIBE %i', $this->get_table_name())), 'Field'), '%s');
         }
-        if (false !== $this->meta_type) {
-            $this->meta_type = StringUtil::singularize($this->table);
-        }
-        // If meta type is set and meta table doesn't exist, add it to wpdb.
-        if (false !== $this->meta_type && !_get_meta_table($this->meta_type)) {
-            $meta_table = $this->meta_type . 'meta';
-            $wpdb->tables[] = $meta_table;
-            $wpdb->{$meta_table} = $wpdb->prefix . $meta_table;
-            // get registered meta keys for this meta type.
-            foreach (get_registered_meta_keys($this->object_type) as $meta_key => $meta) {
+        // Registered meta keys, under the meta type as register_meta() keys them, and under the object type as before.
+        if ($this->get_meta_type()) {
+            foreach (array_merge(get_registered_meta_keys($this->object_type), get_registered_meta_keys($this->get_meta_type())) as $meta_key => $meta) {
                 $this->metadata[$meta_key] = $meta['default'] ?? null;
             }
         }
-        // Ensure primary key is in columns.
-        if (!in_array($this->primary_key, $this->columns, true)) {
-            $this->columns[] = $this->primary_key;
-        }
         if (!isset($this->casts[$this->primary_key])) {
-            $this->casts[$this->primary_key] = 'int';
+            $this->casts[$this->primary_key] = 'integer';
         }
         // Set created_by column if the model tracks the creator.
         if (static::CREATED_BY) {
-            if (!in_array(static::CREATED_BY, $this->columns, true)) {
-                $this->columns[] = static::CREATED_BY;
+            if (!isset($this->columns[static::CREATED_BY])) {
+                $this->columns[static::CREATED_BY] = '%d';
             }
             if (!isset($this->casts[static::CREATED_BY])) {
-                $this->casts[static::CREATED_BY] = 'int';
+                $this->casts[static::CREATED_BY] = 'integer';
             }
         }
         // Set timestamp columns if the model uses timestamps.
         if ($this->timestamps) {
-            if (!in_array(static::CREATED_AT, $this->columns, true)) {
-                $this->columns[] = static::CREATED_AT;
+            if (!isset($this->columns[static::CREATED_AT])) {
+                $this->columns[static::CREATED_AT] = '%s';
             }
-            if (!in_array(static::UPDATED_AT, $this->columns, true)) {
-                $this->columns[] = static::UPDATED_AT;
+            if (!isset($this->columns[static::UPDATED_AT])) {
+                $this->columns[static::UPDATED_AT] = '%s';
             }
             if (!isset($this->casts[static::CREATED_AT])) {
                 $this->casts[static::CREATED_AT] = 'datetime';
@@ -484,6 +378,7 @@ abstract class Model implements ArrayAccess
                 $this->casts[static::UPDATED_AT] = 'datetime';
             }
         }
+        $this->attributes = array_merge(array_fill_keys($this->get_columns(), null), $this->attributes);
     }
     /**
      * Get an attribute, relation, or metadata value.
@@ -527,6 +422,8 @@ abstract class Model implements ArrayAccess
     /**
      * Set an attribute, or metadata value.
      *
+     * The value is cast as it is set, so validation sees the cast value; validate raw input before setting it.
+     *
      * @since 1.0.0
      *
      * @param string $key The name of the attribute or metadata key.
@@ -536,7 +433,7 @@ abstract class Model implements ArrayAccess
      */
     public function set(string $key, $value)
     {
-        if (empty($key)) {
+        if (empty($key) || $this->exists && $this->resolve_alias($key) === $this->primary_key) {
             return $this;
         }
         $setter = 'set_' . $key . '_attribute';
@@ -572,6 +469,10 @@ abstract class Model implements ArrayAccess
     /**
      * Fill the model with an array of attributes.
      *
+     * Every key goes through set(). A key that is neither a column nor registered meta is kept
+     * as an in-memory attribute: it counts as a change, shows in to_array(), is read before a
+     * relation of the same name, and is never written to the database.
+     *
      * @param mixed $attributes The attributes to fill the model with.
      *
      * @return static
@@ -602,7 +503,9 @@ abstract class Model implements ArrayAccess
     {
         foreach ($attributes as $key => $value) {
             $key = $this->resolve_alias($key);
-            $value = $this->cast($key, $value);
+            if (isset($this->casts[$key]) || method_exists($this, 'cast_' . $key . '_attribute')) {
+                $value = $this->cast($key, $value);
+            }
             if (array_key_exists($key, $this->attributes)) {
                 $this->attributes[$key] = $value;
             } elseif (array_key_exists($key, $this->metadata)) {
@@ -648,67 +551,37 @@ abstract class Model implements ArrayAccess
     |--------------------------------------------------------------------------
     */
     /**
-     * Create an item in the database.
+     * Get a model for a row, by its primary key or from a row object.
      *
      * @since 1.0.0
      *
-     * @param array<string, mixed> $data Data to be inserted.
+     * @param mixed $row Primary key value, or a row object.
      *
-     * @return \WP_Error|int The ID of the inserted item, or WP_Error on failure.
+     * @return static|null The model, or null when the row is not found.
      */
-    protected function perform_create($data)
+    public function get_row($row)
     {
-        global $wpdb;
-        $data = wp_unslash($data);
-        // maybe_serialize( null ) would store the literal string 'N;' instead of SQL NULL.
-        $data = array_map(static fn($value) => is_null($value) ? null : maybe_serialize($value), $data);
-        if (false === $wpdb->insert($wpdb->prefix . $this->table, $data)) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is from model property.
-            return new \WP_Error('db_insert_error', sprintf('Could not insert item into the database error %s', esc_html($wpdb->last_error)));
+        $row = parent::get_row($row);
+        if (null === $row) {
+            return null;
         }
-        return $wpdb->insert_id;
-    }
-    /**
-     * Update an item in the database.
-     *
-     * @since 1.0.0
-     *
-     * @param int                  $id   ID of the item to be updated.
-     * @param array<string, mixed> $data Data to be updated.
-     *
-     * @return \WP_Error|bool True on success, or WP_Error on failure.
-     * @global \wpdb $wpdb WordPress database abstraction object.
-     */
-    protected function perform_update($id, $data)
-    {
-        global $wpdb;
-        $data = wp_unslash($data);
-        // maybe_serialize( null ) would store the literal string 'N;' instead of SQL NULL.
-        $data = array_map(static fn($value) => is_null($value) ? null : maybe_serialize($value), $data);
-        if (false === $wpdb->update($wpdb->prefix . $this->table, $data, array($this->primary_key => $id))) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is from model property.
-            return new \WP_Error('db_update_error', sprintf('Could not update item in the database error %s', esc_html($wpdb->last_error)));
+        $data = get_object_vars($row);
+        $class = $this->get_subtype_class($data);
+        $model = new $class();
+        foreach ($data as $key => $value) {
+            if (is_serialized_string($value) || array_intersect(array('array', 'object'), explode('|', $model->casts[$key] ?? ''))) {
+                $data[$key] = maybe_unserialize($value);
+            }
         }
-        return true;
-    }
-    /**
-     * Delete an item from the database.
-     *
-     * @since 1.0.0
-     *
-     * @param int $id ID of the item to be deleted.
-     *
-     * @return \WP_Error|bool True on success, or WP_Error on failure.
-     * @global \wpdb $wpdb WordPress database abstraction object.
-     */
-    protected function perform_delete($id)
-    {
-        global $wpdb;
-        if (false === $wpdb->delete($wpdb->prefix . $this->table, array($this->primary_key => $id))) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name is from model property.
-            return new \WP_Error('db_delete_error', sprintf('Could not delete item from the database error %s', esc_html($wpdb->last_error)));
-        }
-        return true;
+        /**
+         * Filters all data after reading from the database.
+         *
+         * @since 1.0.0
+         *
+         * @param array $data The data array.
+         */
+        $data = (static::class === $class ? $this : $model)->apply_filters('data', $data);
+        return $model->hydrate($data, true)->load_metadata();
     }
     /**
      * Save the object to the database.
@@ -745,7 +618,7 @@ abstract class Model implements ArrayAccess
         foreach ($this->get_transitionable() as $transitionable) {
             $old_value = array_key_exists($transitionable, $this->original) ? $this->original[$transitionable] : null;
             $new_value = $this->get($transitionable);
-            if ($old_value !== $new_value) {
+            if ($this->is_dirty($transitionable)) {
                 /**
                  * Fires before a transitionable property changes.
                  *
@@ -758,18 +631,21 @@ abstract class Model implements ArrayAccess
                  * @param mixed  $old_value Old value.
                  */
                 $this->do_action("pre_{$transitionable}_transition", $this, $new_value, $old_value);
-                /**
-                 * Fires before a transitionable property changes to a specific value.
-                 *
-                 * The dynamic portions of the hook name, `$transitionable` and `$new_value`,
-                 * refer to the property name and its new value.
-                 *
-                 * @since 1.0.0
-                 *
-                 * @param static $model     Model object.
-                 * @param mixed  $old_value Old value.
-                 */
-                $this->do_action("pre_{$transitionable}_{$new_value}", $this, $old_value);
+                // Only fire the value hook for a value; an empty one would name the field's own pre_{field} filter.
+                if (null !== $new_value && '' !== (string) $new_value) {
+                    /**
+                     * Fires before a transitionable property changes to a specific value.
+                     *
+                     * The dynamic portions of the hook name, `$transitionable` and `$new_value`,
+                     * refer to the property name and its new value.
+                     *
+                     * @since 1.0.0
+                     *
+                     * @param static $model     Model object.
+                     * @param mixed  $old_value Old value.
+                     */
+                    $this->do_action("pre_{$transitionable}_{$new_value}", $this, $old_value);
+                }
                 // Only fire the from-to hook when both values are meaningful.
                 if (null !== $old_value && '' !== (string) $old_value) {
                     /**
@@ -783,6 +659,16 @@ abstract class Model implements ArrayAccess
                      * @param static $model Model object.
                      */
                     $this->do_action("pre_{$transitionable}_{$old_value}_to_{$new_value}", $this);
+                }
+            }
+        }
+        // Save a new or changed loaded belongs-to model first, so its key is written with this row.
+        foreach ($this->relations as $rel_name => $rel_value) {
+            $relation = $rel_value instanceof self && ($rel_value->is_dirty() || !$rel_value->exists()) && $this->has_relation($rel_name) ? $this->{$rel_name}() : null;
+            if ($relation instanceof BelongsTo) {
+                $result = $relation->save($rel_value);
+                if (is_wp_error($result)) {
+                    return $result;
                 }
             }
         }
@@ -820,13 +706,18 @@ abstract class Model implements ArrayAccess
              * @param static $model Model object.
              */
             $data = $this->apply_filters('pre_insert_data', $data, $this);
-            $insert_id = $this->perform_create($data);
+            $insert_id = $this->insert_row($data);
             if (is_wp_error($insert_id)) {
                 return $insert_id;
+            }
+            if (empty($insert_id) && !empty($data[$this->primary_key])) {
+                $insert_id = $data[$this->primary_key];
             }
             $this->set($this->primary_key, $insert_id);
             $this->exists = true;
             $data[$this->primary_key] = $insert_id;
+            // No meta is stored yet, so every meta with a value counts as changed and is written.
+            $this->original = array_diff_key($this->original, array_filter($this->metadata, static fn($value) => null !== $value));
         } elseif (!empty(array_intersect_key($this->get_changes(), array_flip($this->get_columns())))) {
             $updates = array_intersect_key($this->get_db_attributes(), $this->get_changes());
             foreach ($updates as $key => $value) {
@@ -863,14 +754,13 @@ abstract class Model implements ArrayAccess
             $data = array_intersect_key($updates, array_flip($this->get_columns()));
             // using wp_array_slice_assoc will ignore null values.
             unset($data[$this->primary_key]);
-            $return = $this->perform_update($this->get_key_value(), $data);
+            $return = $this->update_row($this->get_key_value(), $data);
             if (is_wp_error($return)) {
                 return $return;
             }
         }
-        // Complete all DB writes and invalidate stale cache.
+        // Complete all DB writes.
         $this->save_metadata();
-        $this->flush_cache();
         // Post-write hooks: fire after cache is fresh so listeners get current data.
         if (isset($insert_id)) {
             /**
@@ -910,18 +800,21 @@ abstract class Model implements ArrayAccess
                  * @param mixed  $old_value Old value.
                  */
                 $this->do_action("{$transitionable}_transition", $this, $new_value, $old_value);
-                /**
-                 * Fires after a transitionable property has changed to a specific value.
-                 *
-                 * The dynamic portions of the hook name, `$transitionable` and `$new_value`,
-                 * refer to the property name and its new value.
-                 *
-                 * @since 1.0.0
-                 *
-                 * @param static $model     Model object.
-                 * @param mixed  $old_value Old value.
-                 */
-                $this->do_action("{$transitionable}_{$new_value}", $this, $old_value);
+                // Only fire the value hook for a value, as before the save.
+                if (null !== $new_value && '' !== (string) $new_value) {
+                    /**
+                     * Fires after a transitionable property has changed to a specific value.
+                     *
+                     * The dynamic portions of the hook name, `$transitionable` and `$new_value`,
+                     * refer to the property name and its new value.
+                     *
+                     * @since 1.0.0
+                     *
+                     * @param static $model     Model object.
+                     * @param mixed  $old_value Old value.
+                     */
+                    $this->do_action("{$transitionable}_{$new_value}", $this, $old_value);
+                }
                 // Only fire the from-to hook when both values are meaningful.
                 if (null !== $old_value && '' !== (string) $old_value) {
                     /**
@@ -950,19 +843,29 @@ abstract class Model implements ArrayAccess
          * @param array<string, mixed> $changes Attribute changes persisted by this save.
          */
         $this->do_action('saved', $this, $changes);
-        // Save dirty loaded relations then clear the cache so next access re-queries.
+        if (isset($insert_id) || !empty($changes)) {
+            $this->do_changed_action();
+        }
+        // Save the other new or changed loaded models; a relation that wrote is read again on next access.
         foreach ($this->relations as $rel_name => $rel_value) {
-            if (!method_exists($this, $rel_name)) {
+            if (!$this->has_relation($rel_name)) {
                 continue;
             }
-            $children = is_array($rel_value) ? $rel_value : array($rel_value);
             $relation = $this->{$rel_name}();
-            foreach ($children as $child) {
+            $written = false;
+            foreach ($relation instanceof BelongsTo ? array() : (is_array($rel_value) ? $rel_value : array($rel_value)) as $child) {
                 if ($child instanceof self && ($child->is_dirty() || !$child->exists())) {
-                    $relation->save($child);
+                    $result = $relation->save($child);
+                    if (is_wp_error($result)) {
+                        $this->unset_relation($rel_name);
+                        return $result;
+                    }
+                    $written = true;
                 }
             }
-            $this->unset_relation($rel_name);
+            if ($written) {
+                $this->unset_relation($rel_name);
+            }
         }
         return $this;
     }
@@ -1001,13 +904,10 @@ abstract class Model implements ArrayAccess
          * @param array  $data Model data array.
          */
         $this->do_action('pre_delete', $this, $data);
-        $return = $this->perform_delete($this->get_key_value());
+        $return = $this->delete_row($this->get_key_value());
         if (is_wp_error($return)) {
             return $return;
         }
-        // Finish all DB cleanup and flush cache before firing hooks.
-        $this->delete_metadata();
-        $this->flush_cache();
         /**
          * Fires after an item is deleted from the database.
          *
@@ -1017,6 +917,8 @@ abstract class Model implements ArrayAccess
          * @param array  $data Model data array.
          */
         $this->do_action('deleted', $this, $data);
+        $this->do_changed_action();
+        $this->metadata = array();
         $this->exists = false;
         return true;
     }
@@ -1048,6 +950,7 @@ abstract class Model implements ArrayAccess
             foreach ($metadata as $key => $value) {
                 $value = $this->cast($key, $value);
                 $this->metadata[$key] = $value;
+                $this->original[$key] = $value;
             }
         }
         return $this;
@@ -1063,10 +966,13 @@ abstract class Model implements ArrayAccess
         if ($this->get_meta_type() && $this->exists()) {
             $metadata = array_intersect_key($this->get_db_attributes(), array_flip(array_keys($this->metadata)));
             foreach ($metadata as $key => $value) {
+                if (!$this->is_dirty($key)) {
+                    continue;
+                }
                 if (is_null($value)) {
                     delete_metadata($this->get_meta_type(), $this->get_key_value(), $key);
                 } else {
-                    update_metadata($this->get_meta_type(), $this->get_key_value(), $key, $value);
+                    update_metadata($this->get_meta_type(), $this->get_key_value(), $key, wp_slash($value));
                 }
             }
         }
@@ -1081,13 +987,13 @@ abstract class Model implements ArrayAccess
     public function delete_metadata()
     {
         global $wpdb;
-        if ($this->get_meta_type() && $this->exists()) {
-            $meta_table = $this->get_meta_type() . 'meta';
+        $meta_table = $this->get_meta_type() ? _get_meta_table($this->get_meta_type()) : false;
+        if ($meta_table && $this->exists()) {
             $field_name = $this->get_meta_type() . '_id';
-            $wpdb->delete($wpdb->prefix . $meta_table, array($field_name => $this->get_key_value()));
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Meta table name is from model property.
+            $wpdb->delete($meta_table, array($field_name => $this->get_key_value()));
             $this->metadata = array();
             wp_cache_delete($this->get_key_value(), $this->get_meta_type() . '_meta');
+            wp_cache_set_last_changed($this->get_cache_group());
         }
         return $this;
     }
@@ -1102,7 +1008,7 @@ abstract class Model implements ArrayAccess
         return $this->exists;
     }
     /**
-     * Reload the object from the database.
+     * Reload the object from the database into this instance; loaded relations are dropped.
      *
      * @since 1.0.0
      * @return static|null The model instance, or null if it no longer exists.
@@ -1114,24 +1020,14 @@ abstract class Model implements ArrayAccess
         }
         // unset cached data.
         wp_cache_delete($this->get_key_value(), $this->get_cache_group());
-        return static::find($this->get_key_value());
-    }
-    /**
-     * Get the query object for the model.
-     *
-     * @since 1.0.0
-     *
-     * @param array<string, mixed>|null $args Optional. The query arguments.
-     *
-     * @return ($args is null ? Query : array<int, mixed>|int) Query object, or the items/count when args are given.
-     */
-    public function new_query($args = null)
-    {
-        $query = new Query($this);
-        if (!is_null($args)) {
-            return $query->set_var($args)->get();
+        $model = static::find($this->get_key_value());
+        if (!$model) {
+            return null;
         }
-        return $query;
+        $this->attributes = $model->attributes;
+        $this->metadata = $model->metadata;
+        $this->relations = array();
+        return $this->sync_original();
     }
     /*
     |--------------------------------------------------------------------------
@@ -1141,36 +1037,6 @@ abstract class Model implements ArrayAccess
     |--------------------------------------------------------------------------
     */
     /**
-     * Get the table associated with the model.
-     *
-     * @since 1.0.0
-     * @return string
-     */
-    public function get_table()
-    {
-        return $this->table;
-    }
-    /**
-     * Get the primary key for the model.
-     *
-     * @since 1.0.0
-     * @return string
-     */
-    public function get_primary_key()
-    {
-        return $this->primary_key;
-    }
-    /**
-     * Get the object type for the model.
-     *
-     * @since 1.0.0
-     * @return string
-     */
-    public function get_object_type()
-    {
-        return $this->object_type;
-    }
-    /**
      * Get the value of the primary key.
      *
      * @since 1.0.0
@@ -1179,66 +1045,6 @@ abstract class Model implements ArrayAccess
     public function get_key_value()
     {
         return $this->get($this->primary_key);
-    }
-    /**
-     * Get the table columns of the model.
-     *
-     * @since 1.0.0
-     * @return array<int, string>
-     */
-    public function get_columns()
-    {
-        return $this->columns;
-    }
-    /**
-     * Get default query variables passed to Query.
-     *
-     * @since 1.0.0
-     * @return array<string, mixed>
-     */
-    public function get_query_vars()
-    {
-        return $this->query_vars;
-    }
-    /**
-     * Set default query variables passed to Query.
-     *
-     * @since 1.0.0
-     *
-     * @param array<string, mixed> $vars    The query variables to set.
-     * @param bool                 $replace Whether to replace existing query vars or merge. Default false.
-     *
-     * @return $this
-     */
-    public function set_query_vars($vars, $replace = false)
-    {
-        $this->query_vars = $replace ? $vars : array_merge($this->query_vars, $vars);
-        return $this;
-    }
-    /**
-     * Get the searchable properties.
-     *
-     * @since 1.0.0
-     * @return array<int, string>
-     */
-    public function get_searchable()
-    {
-        return $this->searchable;
-    }
-    /**
-     * Set the searchable properties.
-     *
-     * @since 1.0.0
-     *
-     * @param array<int, string> $attrs   The properties to set as searchable.
-     * @param bool               $replace Whether to replace existing searchable properties or merge. Default false (merge).
-     *
-     * @return $this
-     */
-    public function set_searchable($attrs, $replace = false)
-    {
-        $this->searchable = $replace ? $attrs : array_merge($this->searchable, $attrs);
-        return $this;
     }
     /**
      * Get the transitionable properties.
@@ -1265,16 +1071,6 @@ abstract class Model implements ArrayAccess
         $this->transitionable = $replace ? $attrs : array_merge($this->transitionable, $attrs);
         return $this;
     }
-    /**
-     * Get metadata type.
-     *
-     * @since 1.0.0
-     * @return string|false
-     */
-    public function get_meta_type()
-    {
-        return $this->meta_type;
-    }
     /*
     |--------------------------------------------------------------------------
     | Helper Methods
@@ -1294,6 +1090,30 @@ abstract class Model implements ArrayAccess
     public function new_instance($attributes = null)
     {
         return new static($attributes);
+    }
+    /**
+     * Get the model class of a row's subtype.
+     *
+     * @since 2.1.1
+     * @param array<string, mixed> $data The row's columns.
+     * @return class-string<static> The model class.
+     */
+    protected function get_subtype_class(array $data): string
+    {
+        $subtype = '' === $this->subtype_column ? null : $data[$this->subtype_column] ?? null;
+        if (!is_scalar($subtype)) {
+            return static::class;
+        }
+        /**
+         * Filters the subtypes of the model, mapped to their model class.
+         *
+         * @since 2.1.1
+         *
+         * @param array $map Subtype to model class.
+         */
+        $map = $this->apply_filters('subtype_map', static::$subtype_map);
+        $class = ((array) $map)[(string) $subtype] ?? '';
+        return is_string($class) && is_subclass_of($class, static::class) ? $class : static::class;
     }
     /**
      * Get the value at a given offset.

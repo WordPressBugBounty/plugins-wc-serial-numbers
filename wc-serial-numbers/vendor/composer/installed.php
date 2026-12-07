@@ -3,7 +3,7 @@
         'name' => 'pluginever/wc-serial-numbers',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => '0d2daf6f7e932ddb885f77181ef14dcedd034d00',
+        'reference' => 'ed3cb2a2a381ff2176e3a7bff99ed833278a3903',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -11,9 +11,9 @@
     ),
     'versions' => array(
         'byteever/models' => array(
-            'pretty_version' => '1.0.0',
-            'version' => '1.0.0.0',
-            'reference' => '85fb98c1eac051f592d3842c5cadd0180a3a5a4a',
+            'pretty_version' => '2.1.2',
+            'version' => '2.1.2.0',
+            'reference' => '93608536a71ece1110d33934dde359eec7ba21d9',
             'type' => 'library',
             'install_path' => __DIR__ . '/../byteever/models',
             'aliases' => array(),
@@ -40,7 +40,7 @@
         'pluginever/wc-serial-numbers' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '0d2daf6f7e932ddb885f77181ef14dcedd034d00',
+            'reference' => 'ed3cb2a2a381ff2176e3a7bff99ed833278a3903',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

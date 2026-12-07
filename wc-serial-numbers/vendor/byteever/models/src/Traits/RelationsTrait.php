@@ -2,11 +2,11 @@
 
 namespace WooCommerceSerialNumbers\B8\Models\Traits;
 
+use WooCommerceSerialNumbers\B8\Models\Model;
 use WooCommerceSerialNumbers\B8\Models\Relations\BelongsTo;
 use WooCommerceSerialNumbers\B8\Models\Relations\BelongsToMany;
 use WooCommerceSerialNumbers\B8\Models\Relations\HasMany;
 use WooCommerceSerialNumbers\B8\Models\Relations\HasOne;
-use WooCommerceSerialNumbers\B8\Models\Relations\HasOneThrough;
 use WooCommerceSerialNumbers\B8\Models\Relations\MorphMany;
 use WooCommerceSerialNumbers\B8\Models\Relations\MorphTo;
 use WooCommerceSerialNumbers\B8\Models\Relations\MorphToMany;
@@ -29,6 +29,39 @@ trait RelationsTrait
      * @var array<string, mixed>
      */
     protected $relations = array();
+    /**
+     * Object types a morph column may name, mapped to their model class.
+     *
+     * @since 1.0.0
+     * @var array<string, class-string<Model>>
+     */
+    protected static $morph_map = array();
+    /**
+     * Get the model class of an object type a morph column names.
+     *
+     * @since 2.1.1
+     * @param string $type The object type.
+     * @return class-string<Model>|'' The model class, or an empty string when the type has none.
+     */
+    public function get_morph_class(string $type): string
+    {
+        $map = static::$morph_map;
+        if ($this->hook_status && !empty($this->hook_prefix)) {
+            /**
+             * Filters the object types a morph column may name, mapped to their model class.
+             *
+             * The dynamic portion of the hook name, `$hook_prefix`, refers to the plugin's
+             * hook prefix, so every model of the plugin passes through the same filter.
+             *
+             * @since 2.1.1
+             *
+             * @param array $map Object type to model class.
+             */
+            $map = apply_filters("{$this->hook_prefix}_models_morph_map", $map);
+        }
+        $class = ((array) $map)[$type] ?? '';
+        return is_string($class) && is_subclass_of($class, Model::class) ? $class : '';
+    }
     /**
      * Has one relation.
      *
@@ -78,29 +111,20 @@ trait RelationsTrait
         return new BelongsTo($instance, $this, $foreign_key, $parent_key);
     }
     /**
-     * Belongs to many relation, supporting both array storage and pivot tables.
+     * Belongs to many relation, stored in a pivot table.
      *
      * @since 1.0.0
      * @param class-string<\WooCommerceSerialNumbers\B8\Models\Model> $related           Related model class name.
-     * @param string|null                    $foreign_key       The column storing serialized IDs or the pivot table name.
+     * @param string|null                    $pivot_table       The pivot table name.
      * @param string|null                    $related_key       Related model key.
-     * @param string|null                    $foreign_pivot_key Foreign key in the pivot table (null for array storage).
-     * @param string|null                    $related_pivot_key Related key in the pivot table (null for array storage).
-     * @param string|null                    $parent_key        Parent key (for pivot tables).
+     * @param string|null                    $foreign_pivot_key Foreign key of the parent in the pivot table.
+     * @param string|null                    $related_pivot_key Foreign key of the related model in the pivot table.
+     * @param string|null                    $parent_key        Parent key.
      * @return BelongsToMany
      */
-    protected function belongs_to_many($related, ?string $foreign_key = null, ?string $related_key = null, ?string $foreign_pivot_key = null, ?string $related_pivot_key = null, ?string $parent_key = null): BelongsToMany
+    protected function belongs_to_many($related, ?string $pivot_table = null, ?string $related_key = null, ?string $foreign_pivot_key = null, ?string $related_pivot_key = null, ?string $parent_key = null): BelongsToMany
     {
-        $instance = new $related();
-        if (null !== $foreign_pivot_key && null !== $related_pivot_key) {
-            $table = $foreign_key ?? $this->get_object_type() . '_' . $instance->get_object_type();
-            $parent_key = $parent_key ?? $this->get_primary_key();
-            $related_key = $related_key ?? $instance->get_primary_key();
-            return new BelongsToMany($this, $instance, $table, $related_key, $foreign_pivot_key, $related_pivot_key, $parent_key);
-        }
-        $foreign_key = $foreign_key ?? $instance->get_object_type() . '_ids';
-        $related_key = $related_key ?? $instance->get_primary_key();
-        return new BelongsToMany($this, $instance, $foreign_key, $related_key);
+        return new BelongsToMany($this, new $related(), $pivot_table, $related_key, $foreign_pivot_key, $related_pivot_key, $parent_key);
     }
     /**
      * Morph to relation.
@@ -157,28 +181,6 @@ trait RelationsTrait
         return new MorphToMany($this, $instance, $pivot_table, $morph_name, $related_pivot_key, $local_key, $related_key);
     }
     /**
-     * Has one through relation.
-     *
-     * @since 1.0.0
-     * @param class-string<\WooCommerceSerialNumbers\B8\Models\Model> $related          Related model class name.
-     * @param class-string<\WooCommerceSerialNumbers\B8\Models\Model> $through          Intermediate model class name.
-     * @param string|null                    $first_key        Optional. First key on the relationship.
-     * @param string|null                    $second_key       Optional. Second key on the relationship.
-     * @param string|null                    $local_key        Optional. Local key on the parent model.
-     * @param string|null                    $second_local_key Optional. Second local key on the intermediate model.
-     * @return HasOneThrough
-     */
-    protected function has_one_through($related, $through, ?string $first_key = null, ?string $second_key = null, ?string $local_key = null, ?string $second_local_key = null): HasOneThrough
-    {
-        $related_instance = new $related();
-        $through_instance = new $through();
-        $first_key = $first_key ?? $this->get_object_type() . '_' . $this->get_primary_key();
-        $second_key = $second_key ?? $related_instance->get_primary_key();
-        $local_key = $local_key ?? $this->get_primary_key();
-        $second_local_key = $second_local_key ?? $through_instance->get_primary_key();
-        return new HasOneThrough($this, $related_instance, $through_instance, $first_key, $second_key, $local_key, $second_local_key);
-    }
-    /**
      * Get all the loaded relations for the instance.
      *
      * @since 1.0.0
@@ -216,12 +218,12 @@ trait RelationsTrait
      *
      * @since 1.0.0
      * @param string         $relation The relation name.
-     * @param mixed|callable $value    The value to set.
+     * @param mixed|\Closure $value    The value to set, or a closure given the current value.
      * @return $this
      */
     public function set_relation(string $relation, $value): self
     {
-        if (is_callable($value)) {
+        if ($value instanceof \Closure) {
             $this->relations[$relation] = $value($this->get_relation($relation));
         } else {
             $this->relations[$relation] = $value;
@@ -260,7 +262,11 @@ trait RelationsTrait
      */
     public function has_relation(string $key): bool
     {
-        return !method_exists($this, "get_{$key}_attribute") && method_exists($this, $key) && is_a($this->{$key}(), Relation::class);
+        if (method_exists(Model::class, $key) || method_exists($this, "get_{$key}_attribute") || !method_exists($this, $key)) {
+            return false;
+        }
+        $type = (new \ReflectionMethod($this, $key))->getReturnType();
+        return $type instanceof \ReflectionNamedType && !$type->isBuiltin() && is_a($type->getName(), Relation::class, true);
     }
     /**
      * Get a relationship value, loading it if necessary.

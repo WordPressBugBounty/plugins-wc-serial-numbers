@@ -15,62 +15,7 @@ defined('ABSPATH') || exit;
 class HasMany extends Relation
 {
     /**
-     * The foreign key of the parent model.
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $foreign_key;
-    /**
-     * The local key of the parent model.
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $local_key;
-    /**
-     * Create a new has many relationship instance.
-     *
-     * @since 1.0.0
-     * @param Model  $_parent     The parent model instance.
-     * @param Model  $related     The related model instance.
-     * @param string $foreign_key The foreign key.
-     * @param string $local_key   The local key.
-     */
-    public function __construct($_parent, $related, $foreign_key, $local_key)
-    {
-        $this->foreign_key = $foreign_key;
-        $this->local_key = $local_key;
-        parent::__construct($_parent, $related);
-    }
-    /**
-     * Get the results of the relationship.
-     *
-     * @since 1.0.0
-     * @return array<int, \WooCommerceSerialNumbers\B8\Models\Model>
-     */
-    public function get(): array
-    {
-        $parent_key_value = $this->parent->get($this->local_key);
-        if (empty($parent_key_value)) {
-            return array();
-        }
-        $results = $this->query->get();
-        return is_array($results) ? $results : array();
-    }
-    /**
-     * Set the base constraints on the relation query.
-     *
-     * @since 1.0.0
-     * @return void
-     */
-    protected function set_query_constraints(): void
-    {
-        $this->query->where($this->foreign_key, '=', $this->parent->get($this->local_key));
-        $this->query->where($this->foreign_key, 'IS NOT NULL', null);
-    }
-    /**
-     * Apply constraints for model creation.
+     * Set the parent's key on a model being created.
      *
      * @since 1.0.0
      * @param Model $model The model being created.
@@ -78,52 +23,35 @@ class HasMany extends Relation
      */
     protected function set_foreign_attributes($model): Model
     {
-        $model->set($this->foreign_key, $this->parent->get($this->local_key));
+        $model->set($this->related_column, $this->parent->get($this->parent_column));
         return $model;
     }
     /**
-     * Load the relation for given models.
+     * Save a model as the parent's related model.
      *
      * @since 1.0.0
-     * @param array<int, \WooCommerceSerialNumbers\B8\Models\Model> $models   The array of parent models.
-     * @param string                       $relation The relation name.
-     * @return void
+     * @param Model $model The model to save.
+     * @return Model|\WP_Error The model, or an error when the parent has no key yet.
      */
-    public function load($models, $relation): void
+    public function save($model)
     {
-        $local_keys = wp_list_pluck($models, $this->local_key);
-        $local_keys = array_filter($local_keys);
-        if (empty($local_keys)) {
-            return;
+        if (empty($this->parent->get($this->parent_column))) {
+            return new \WP_Error('unsaved_parent', 'Save the parent before saving its related models.');
         }
-        $results = $this->related->new_query()->where($this->foreign_key, 'IN', array_unique($local_keys))->get();
-        $this->match($models, $results, $relation);
+        return parent::save($model);
     }
     /**
-     * Match the eagerly loaded results to their parents.
+     * Create a new instance of the related model, or fill the parent's existing one whose key is given.
      *
      * @since 1.0.0
-     * @param array<int, \WooCommerceSerialNumbers\B8\Models\Model> $models   The array of parent models.
-     * @param array<int, mixed>            $results  The array of related results.
-     * @param string                       $relation The relation name.
-     * @return array<int, \WooCommerceSerialNumbers\B8\Models\Model>
+     * @param array<string, mixed> $attributes The attributes for the model.
+     * @return Model
      */
-    protected function match($models, $results, $relation): array
+    public function make($attributes = array()): Model
     {
-        $dictionary = array();
-        foreach ($results as $result) {
-            $key = $result->get($this->foreign_key);
-            if (!isset($dictionary[$key])) {
-                $dictionary[$key] = array();
-            }
-            $dictionary[$key][] = $result;
-        }
-        foreach ($models as $model) {
-            $key = $model->get($this->local_key);
-            if (isset($dictionary[$key])) {
-                $model->set_relation($relation, $dictionary[$key]);
-            }
-        }
-        return $models;
+        $key = $this->related->get_primary_key();
+        $found = empty($attributes[$key]) ? null : $this->query->find($attributes[$key]);
+        $model = $found instanceof Model ? $found->fill($attributes) : $this->related->make(array_diff_key($attributes, array($key => true)));
+        return $this->set_foreign_attributes($model);
     }
 }

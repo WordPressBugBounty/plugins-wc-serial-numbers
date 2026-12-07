@@ -2,7 +2,7 @@
 Contributors: pluginever, manikmist09
 Tags: license, license manager, serial number, serial key, woocommerce
 Tested up to: 7.1
-Stable tag: 2.3.9
+Stable tag: 2.4.0
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -250,6 +250,14 @@ Yes, you are always welcome to [provide suggestions](https://github.com/pluginev
 10. Order Notification Email with Keys
 
 == Changelog ==
+= 2.4.0 (7th December 2026) =
+* Fix: Improved data protection and serial key encryption.
+* Fix: Restored serial key and activation management.
+* Fix: Improved stock and dashboard stability.
+* Fix: Improved sorting and pagination.
+* Enhance: Improved activation data validation.
+* Update: Improved compatibility with existing integrations.
+
 = 2.3.9 (20th October 2026) =
 * Fix: Handle missing keys in the admin edit menu.
 * Fix: Improve plugin stability and compatibility across supported PHP versions.
@@ -512,7 +520,7 @@ Yes, you are always welcome to [provide suggestions](https://github.com/pluginev
 * Enhance: Framework updated.
 
 = 1.4.4 (16th January 2023) =
-* Fix: Product select dropdown not working for non english languages.
+* Fix: Product select dropdown not working for non-english languages.
 * Fix: Product select dropdown search limit increased to 100.
 
 = 1.4.3 (15th January 2023) =
@@ -527,7 +535,7 @@ Yes, you are always welcome to [provide suggestions](https://github.com/pluginev
 * Fix - Compatibility with WP 6.1
 * Fix - Compatibility with WC 71.
 
-= 1.2.10 (17th May, 2022) =
+= 1.2.10 (17th May 2022) =
 * Fix - Compatibility with WC v6.5.1
 * Fix - Fix typo
 * Enhance - Enhance simple product metabox styles
@@ -596,7 +604,7 @@ Yes, you are always welcome to [provide suggestions](https://github.com/pluginev
 * Fix - WP Compatibility v5.2.4
 * Fix - WC Compatibility v3.7.1
 
-= 1.1.0 (22th September 2019) =
+= 1.1.0 (22nd September 2019) =
 * Fix - Serial number reuse is not working on paypal gateway
 
 = 1.0.9 (25th August 2019) =

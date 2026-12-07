@@ -24,11 +24,7 @@ class DateUtil
     public static function is_valid($date, string $format = 'Y-m-d H:i:s'): bool
     {
         // Already a date object, so treat it as valid.
-        if ($date instanceof \DateTime) {
-            return true;
-        }
-        // Numeric values are treated as timestamps.
-        if (is_numeric($date)) {
+        if ($date instanceof \DateTimeInterface) {
             return true;
         }
         // Non-string values cannot be parsed.
@@ -51,11 +47,11 @@ class DateUtil
             return null;
         }
         // A date object exposes its own timestamp.
-        if ($value instanceof \DateTime) {
+        if ($value instanceof \DateTimeInterface) {
             return $value->getTimestamp();
         }
-        // Numeric values are already timestamps.
-        if (is_numeric($value)) {
+        // Numeric values are already timestamps, except an 8-digit string, which is a Ymd date as meta stores it.
+        if (is_numeric($value) && !(is_string($value) && preg_match('/^\d{8}$/', $value))) {
             return (int) $value;
         }
         $timestamp = strtotime((string) $value);

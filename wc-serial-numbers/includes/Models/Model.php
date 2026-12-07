@@ -27,18 +27,6 @@ abstract class Model extends \WooCommerceSerialNumbers\B8\Models\Model {
 	 */
 	protected $hook_prefix = 'wc_serial_numbers';
 
-	/**
-	 * Default query variables.
-	 *
-	 * @since 1.0.0
-	 * @var array
-	 */
-	protected $query_vars = array(
-		'orderby' => 'id',
-		'order'   => 'ASC',
-		'limit'   => 20,
-	);
-
 	/*
 	|--------------------------------------------------------------------------
 	| Static Methods
@@ -46,24 +34,50 @@ abstract class Model extends \WooCommerceSerialNumbers\B8\Models\Model {
 	*/
 
 	/**
-	 * Translate the legacy `where_query` argument into native query conditions.
+	 * Query the database for items or a count.
 	 *
-	 * The old framework model accepted a `where_query` array of
-	 * `array( 'column' => ..., 'compare' => ..., 'value' => ... )` clauses.
-	 * The b8 Query class does not read that argument, so released integrations
-	 * (e.g. the Pro CSV export date range) would silently lose their filters.
-	 * This rewrites those clauses into `$query->where()` calls.
+	 * Accepts the query arguments of the old framework model, which released
+	 * integrations (e.g. Pro) still pass: `limit`, `offset`, `fields`, `count`
+	 * and `where_query`, with results ordered by id ascending by default.
 	 *
-	 * @param array                                     $args  Query arguments.
-	 * @param \WooCommerceSerialNumbers\B8\Models\Query $query Query object.
+	 * @param array|string|null $args Query arguments. Null returns the query builder.
 	 *
 	 * @since 1.0.0
-	 * @return array Query arguments with `where_query` consumed.
+	 * @return \WooCommerceSerialNumbers\B8\Models\Query|array|int Query builder, items or count.
 	 */
-	public static function prepare_where_query( $args, $query ) {
-		if ( empty( $args['where_query'] ) || ! is_array( $args['where_query'] ) ) {
-			return $args;
+	public static function query( $args = null ) {
+		if ( null === $args ) {
+			return parent::query();
 		}
+
+		$args  = wp_parse_args( $args );
+		$query = static::legacy_query( $args );
+
+		return empty( $args['count'] ) ? $query->get() : $query->count();
+	}
+
+	/**
+	 * Get the total number of items matching the query arguments.
+	 *
+	 * @param array|string|null $args Query arguments.
+	 *
+	 * @since 1.0.0
+	 * @return int
+	 */
+	public static function count( $args = null ) {
+		return static::legacy_query( wp_parse_args( null === $args ? array() : $args ) )->count();
+	}
+
+	/**
+	 * Build a native query from the old framework model's query arguments.
+	 *
+	 * @param array $args Query arguments.
+	 *
+	 * @since 2.4.0
+	 * @return \WooCommerceSerialNumbers\B8\Models\Query
+	 */
+	protected static function legacy_query( $args ) {
+		$query = parent::query();
 
 		// Verbose operators the old model accepted but b8 names differently.
 		$operator_map = array(
@@ -73,7 +87,7 @@ abstract class Model extends \WooCommerceSerialNumbers\B8\Models\Model {
 			'NOT_IN_SET'   => 'NOT FIND IN SET',
 		);
 
-		foreach ( $args['where_query'] as $key => $clause ) {
+		foreach ( (array) ( $args['where_query'] ?? array() ) as $key => $clause ) {
 			// Support the `'column' => 'value'` shorthand the old model also allowed.
 			if ( ! is_array( $clause ) && ! is_numeric( $key ) ) {
 				$clause = array(
@@ -88,29 +102,29 @@ abstract class Model extends \WooCommerceSerialNumbers\B8\Models\Model {
 			}
 
 			$operator = strtoupper( $clause['operator'] ?? ( $clause['compare'] ?? '=' ) );
-			$operator = $operator_map[ $operator ] ?? $operator;
-			$value    = $clause['value'] ?? null;
-
-			$query->where( $clause['column'], $operator, $value );
+			$query->where( $clause['column'], $operator_map[ $operator ] ?? $operator, $clause['value'] ?? null );
 		}
 
-		unset( $args['where_query'] );
+		if ( 'ids' === ( $args['fields'] ?? '' ) ) {
+			$query->select( 'ids' );
+		}
 
-		return $args;
-	}
+		// A limit of -1 returns every row; the native per_page var stops at 100.
+		$per_page = (int) ( $args['per_page'] ?? 0 );
+		$query->limit( $per_page > 0 ? $per_page : ( $args['limit'] ?? 20 ), $args['offset'] ?? 0 );
 
-	/**
-	 * Bootstrap the model.
-	 *
-	 * Registers the legacy `where_query` translation on top of the native b8
-	 * setup so query arguments built for the old framework model keep working.
-	 *
-	 * @since 1.0.0
-	 * @return void
-	 */
-	protected function bootstrap() {
-		parent::bootstrap();
-		$this->on_filter( 'query_args', array( static::class, 'prepare_where_query' ), 5, 2 );
+		foreach ( array( 'include', 'exclude' ) as $name ) {
+			if ( isset( $args[ $name ] ) ) {
+				$args[ $name ] = array_filter( wp_parse_id_list( $args[ $name ] ) );
+			}
+		}
+
+		$args += array(
+			'orderby' => 'id',
+			'order'   => 'ASC',
+		);
+
+		return $query->set( array_diff_key( $args, array_flip( array( 'where_query', 'fields', 'limit', 'per_page', 'offset', 'count', 'no_count', 'output' ) ) ) );
 	}
 
 	/*
@@ -215,17 +229,6 @@ abstract class Model extends \WooCommerceSerialNumbers\B8\Models\Model {
 	 */
 	public function set_date_prop( $prop, $value, $format = 'Y-m-d H:i:s' ) {
 		$this->set( $prop, $value );
-	}
-
-	/**
-	 * Get the database table name.
-	 *
-	 * @since      1.0.0
-	 * @deprecated 2.3.5 Use get_table().
-	 * @return string
-	 */
-	public function get_table_name() {
-		return $this->get_table();
 	}
 
 	/**

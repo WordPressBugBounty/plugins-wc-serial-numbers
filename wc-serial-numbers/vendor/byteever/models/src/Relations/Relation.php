@@ -9,7 +9,10 @@ defined('ABSPATH') || exit;
 /**
  * Base relation class.
  *
- * Provides foundation for model relationship handling.
+ * A relation is described by two columns: the parent column holding the key, and the related
+ * column matched against it. The relation reads the parent's key when it is created; create it
+ * again after the key changes. A loaded relation is the value read when it was loaded; writes
+ * through the relation do not change it.
  *
  * @since 1.0.0
  * @package \B8\Models
@@ -31,25 +34,52 @@ abstract class Relation
      */
     protected $related;
     /**
-     * The query builder instance.
+     * The relation's query, limited to the parent's key.
      *
      * @since 1.0.0
-     * @var Query|null
+     * @var Query<Model>|null
      */
     protected $query;
+    /**
+     * The column of the parent model that holds the key.
+     *
+     * @since 1.0.0
+     * @var string
+     */
+    protected $parent_column;
+    /**
+     * The column of the related model matched against the key.
+     *
+     * @since 1.0.0
+     * @var string
+     */
+    protected $related_column;
+    /**
+     * Whether the relation reads one model instead of a list.
+     *
+     * @since 1.0.0
+     * @var bool
+     */
+    protected $one = false;
     /**
      * Create a new relation instance.
      *
      * @since 1.0.0
-     * @param Model      $_parent The parent model instance.
-     * @param Model|null $related The related model instance.
+     * @param Model      $_parent        The parent model instance.
+     * @param Model|null $related        The related model instance.
+     * @param string     $related_column The column of the related model matched against the key.
+     * @param string     $parent_column  The column of the parent model that holds the key.
      */
-    public function __construct($_parent, $related)
+    public function __construct($_parent, $related, $related_column, $parent_column)
     {
         $this->parent = $_parent;
         $this->related = $related;
-        $this->query = $related ? $related->new_query() : null;
-        $this->set_query_constraints();
+        $this->parent_column = $parent_column;
+        $this->related_column = $related_column;
+        if ($related) {
+            $key = $_parent->get($parent_column);
+            $this->query = $this->add_constraints($related->new_query()->limit($this->one ? 1 : 0), empty($key) ? array() : array($key));
+        }
     }
     /**
      * Handle dynamic method calls to the relationship.
@@ -58,11 +88,11 @@ abstract class Relation
      * @param string            $method The method name.
      * @param array<int, mixed> $args  The method arguments.
      * @return mixed
-     * @throws \BadMethodCallException If the method does not exist.
+     * @throws \BadMethodCallException If the method does not exist, or the relation has no related model.
      */
     public function __call($method, $args)
     {
-        if (method_exists($this->query, $method)) {
+        if ($this->query && method_exists($this->query, $method)) {
             $result = $this->query->{$method}(...$args);
             if ($result === $this->query) {
                 return $this;
@@ -72,46 +102,65 @@ abstract class Relation
         throw new \BadMethodCallException(esc_html(sprintf('Call to undefined method %s::%s()', static::class, $method)));
     }
     /**
+     * Limit a query to the related rows of the given parent keys.
+     *
+     * @since 1.0.0
+     * @param Query              $query The query.
+     * @param array<int, string> $keys  The parent keys; none matches nothing.
+     * @return Query
+     */
+    protected function add_constraints(Query $query, array $keys): Query
+    {
+        return $query->where($this->related_column, 'IN', $keys);
+    }
+    /**
      * Get the results of the relationship.
      *
      * @since 1.0.0
-     * @return mixed
+     * @return Model|array<int, Model>|null The model, or the list, of the parent; null or an empty list without a key.
      */
-    abstract public function get();
+    public function get()
+    {
+        if (empty($this->parent->get($this->parent_column))) {
+            return $this->one ? null : array();
+        }
+        return $this->one ? $this->query->first() : $this->query->get();
+    }
     /**
-     * Set the base constraints on the relation query.
+     * Eager load the relation for the given parent models in one query.
+     *
+     * The related rows are read by key alone, so what the relation chains on applies to lazy reads only.
      *
      * @since 1.0.0
+     * @param array<int, Model> $models   The parent models.
+     * @param string            $relation The relation name.
      * @return void
      */
-    abstract protected function set_query_constraints(): void;
+    public function load($models, $relation): void
+    {
+        $keys = array_unique(array_filter(wp_list_pluck($models, $this->parent_column)));
+        $dictionary = array();
+        if (!empty($keys)) {
+            foreach ($this->add_constraints($this->related->new_query()->limit(0), $keys)->get() as $result) {
+                $dictionary[(string) $result->get($this->related_column)][] = $result;
+            }
+        }
+        foreach ($models as $model) {
+            $results = $dictionary[(string) $model->get($this->parent_column)] ?? array();
+            $model->set_relation($relation, $this->one ? $results[0] ?? null : $results);
+        }
+    }
     /**
-     * Apply constraints for model creation.
+     * Apply the relation's key to a model being created.
      *
      * @since 1.0.0
      * @param Model $model The model being created.
      * @return Model The modified model.
      */
-    abstract protected function set_foreign_attributes($model): Model;
-    /**
-     * Eager load the relation for given models.
-     *
-     * @since 1.0.0
-     * @param array<int, Model> $models   The array of parent models.
-     * @param string            $relation The relation name.
-     * @return void
-     */
-    abstract public function load($models, $relation): void;
-    /**
-     * Match the eagerly loaded results to their parents.
-     *
-     * @since 1.0.0
-     * @param array<int, Model> $models   The array of parent models.
-     * @param array<int, mixed> $results  The array of related results.
-     * @param string            $relation The relation name.
-     * @return array<int, Model> The parent models with the relation set.
-     */
-    abstract protected function match($models, $results, $relation): array;
+    protected function set_foreign_attributes($model): Model
+    {
+        return $model;
+    }
     /**
      * Determine if any related models exist.
      *
@@ -120,7 +169,7 @@ abstract class Relation
      */
     public function exists(): bool
     {
-        return $this->query->count() > 0;
+        return $this->count() > 0;
     }
     /**
      * Get the count of related models.
@@ -130,10 +179,7 @@ abstract class Relation
      */
     public function count(): int
     {
-        $this->query->set_var('count', true);
-        $count = $this->query->get();
-        $this->query->set_var('count', false);
-        return $count;
+        return $this->query->count();
     }
     /**
      * Create a new instance of the related model.
@@ -233,10 +279,10 @@ abstract class Relation
      * Attach a model to the parent.
      *
      * @since 1.0.0
-     * @param Model|int $id The model instance or ID to attach.
+     * @param Model|int|array<int, Model|int> $ids The model instance(s) or ID(s) to attach.
      * @return Model
      */
-    public function attach($id): Model
+    public function attach($ids): Model
     {
         // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
         _doing_it_wrong(__METHOD__, 'Method not supported by this relation type', '1.0.0');
@@ -246,10 +292,10 @@ abstract class Relation
      * Detach a model from the parent.
      *
      * @since 1.0.0
-     * @param Model|int|null $id The model instance or ID to detach.
+     * @param Model|int|array<int, Model|int>|null $ids The model instance(s) or ID(s) to detach.
      * @return Model
      */
-    public function detach($id = null): Model
+    public function detach($ids = null): Model
     {
         // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found
         _doing_it_wrong(__METHOD__, 'Method not supported by this relation type', '1.0.0');

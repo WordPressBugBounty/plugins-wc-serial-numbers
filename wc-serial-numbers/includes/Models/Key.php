@@ -189,58 +189,36 @@ class Key extends Model {
 	}
 
 	/**
-	 * Prepare the search query var.
+	 * Build a native query from the query arguments.
 	 *
 	 * The serial key column holds encrypted values, so the search term is
 	 * encrypted when compared against that column.
 	 *
-	 * @param array                                     $args Query arguments.
-	 * @param \WooCommerceSerialNumbers\B8\Models\Query $query Query object.
+	 * @param array $args Query arguments.
 	 *
-	 * @since 1.0.0
-	 * @return array Query arguments.
+	 * @since 2.4.0
+	 * @return \WooCommerceSerialNumbers\B8\Models\Query
 	 */
-	public static function prepare_search( $args, $query ) {
-		if ( empty( $args['search'] ) ) {
-			return $args;
+	protected static function legacy_query( $args ) {
+		$search  = is_scalar( $args['search'] ?? null ) ? (string) $args['search'] : '';
+		$columns = ( new static() )->get_searchable();
+		if ( ! empty( $args['search_columns'] ) ) {
+			$columns = array_intersect( wp_parse_list( $args['search_columns'] ), $columns );
 		}
+		unset( $args['search'], $args['search_columns'] );
 
-		$search  = $args['search'];
-		$columns = ! empty( $args['search_columns'] ) ? wp_parse_list( $args['search_columns'] ) : ( new static() )->get_searchable();
-		$columns = array_filter( array_unique( (array) $columns ) );
-
-		if ( ! empty( $columns ) ) {
+		$query = parent::legacy_query( $args );
+		if ( '' !== $search && $columns ) {
 			$query->where(
 				function ( $q ) use ( $columns, $search ) {
 					foreach ( $columns as $column ) {
-						$term = 'serial_key' === $column ? wcsn_encrypt_key( $search ) : $search;
-						$q->where( $column, 'LIKE', $term );
+						$q->where( $column, 'LIKE', 'serial_key' === $column ? wcsn_encrypt_key( $search ) : $search, 'OR' );
 					}
-				},
-				'OR'
+				}
 			);
 		}
 
-		$args['search']         = '';
-		$args['search_columns'] = array();
-
-		return $args;
-	}
-
-	/**
-	 * Bootstrap the model.
-	 *
-	 * Wires the encryption boundary into the native read and query hooks:
-	 * the serial key is decrypted when read from the database and search
-	 * terms are encrypted to match the value at rest.
-	 *
-	 * @since 1.0.0
-	 * @return void
-	 */
-	protected function bootstrap() {
-		parent::bootstrap();
-		$this->on_filter( 'serial_key', 'wcsn_decrypt_key' );
-		$this->on_filter( 'query_args', array( static::class, 'prepare_search' ), 10, 2 );
+		return $query;
 	}
 
 	/*
@@ -467,6 +445,22 @@ class Key extends Model {
 	}
 
 	/**
+	 * Get a key for a row, by its primary key or from a row object.
+	 *
+	 * The serial key is decrypted when it is read from the database.
+	 *
+	 * @param mixed $row Primary key value, or a row object.
+	 *
+	 * @since 2.4.0
+	 * @return static|null The key, or null when the row is not found.
+	 */
+	public function get_row( $row ) {
+		$key = parent::get_row( $row );
+
+		return $key ? $key->hydrate( array( 'serial_key' => wcsn_decrypt_key( $key->serial_key ) ), true ) : null;
+	}
+
+	/**
 	 * Create an item in the database.
 	 *
 	 * The serial key is encrypted at rest before it is written.
@@ -476,12 +470,12 @@ class Key extends Model {
 	 * @since 1.0.0
 	 * @return \WP_Error|int The ID of the inserted item, or WP_Error on failure.
 	 */
-	protected function perform_create( $data ) {
+	public function insert_row( $data ) {
 		if ( ! empty( $data['serial_key'] ) ) {
 			$data['serial_key'] = wcsn_encrypt_key( $data['serial_key'] );
 		}
 
-		return parent::perform_create( $data );
+		return parent::insert_row( $data );
 	}
 
 	/**
@@ -495,12 +489,12 @@ class Key extends Model {
 	 * @since 1.0.0
 	 * @return \WP_Error|bool True on success, or WP_Error on failure.
 	 */
-	protected function perform_update( $id, $data ) {
+	public function update_row( $id, $data ) {
 		if ( ! empty( $data['serial_key'] ) ) {
 			$data['serial_key'] = wcsn_encrypt_key( $data['serial_key'] );
 		}
 
-		return parent::perform_update( $id, $data );
+		return parent::update_row( $id, $data );
 	}
 
 	/*

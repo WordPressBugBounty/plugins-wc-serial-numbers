@@ -14,6 +14,30 @@ namespace WooCommerceSerialNumbers {
         private string $includeFilePath;
 
         private array $autoloadAliases = array (
+  'B8\\Models\\PHPStan\\ScopeMethodReflection' => 
+  array (
+    'type' => 'class',
+    'classname' => 'ScopeMethodReflection',
+    'isabstract' => false,
+    'namespace' => 'B8\\Models\\PHPStan',
+    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\PHPStan\\ScopeMethodReflection',
+    'implements' => 
+    array (
+      0 => 'PHPStan\\Reflection\\MethodReflection',
+    ),
+  ),
+  'B8\\Models\\PHPStan\\ScopeMethodsExtension' => 
+  array (
+    'type' => 'class',
+    'classname' => 'ScopeMethodsExtension',
+    'isabstract' => false,
+    'namespace' => 'B8\\Models\\PHPStan',
+    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\PHPStan\\ScopeMethodsExtension',
+    'implements' => 
+    array (
+      0 => 'PHPStan\\Reflection\\MethodsClassReflectionExtension',
+    ),
+  ),
   'B8\\Models\\Model' => 
   array (
     'type' => 'class',
@@ -24,28 +48,6 @@ namespace WooCommerceSerialNumbers {
     'implements' => 
     array (
       0 => 'ArrayAccess',
-    ),
-  ),
-  'B8\\Models\\Page' => 
-  array (
-    'type' => 'class',
-    'classname' => 'Page',
-    'isabstract' => false,
-    'namespace' => 'B8\\Models',
-    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\Page',
-    'implements' => 
-    array (
-    ),
-  ),
-  'B8\\Models\\Post' => 
-  array (
-    'type' => 'class',
-    'classname' => 'Post',
-    'isabstract' => false,
-    'namespace' => 'B8\\Models',
-    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\Post',
-    'implements' => 
-    array (
     ),
   ),
   'B8\\Models\\Query' => 
@@ -103,17 +105,6 @@ namespace WooCommerceSerialNumbers {
     array (
     ),
   ),
-  'B8\\Models\\Relations\\HasOneThrough' => 
-  array (
-    'type' => 'class',
-    'classname' => 'HasOneThrough',
-    'isabstract' => false,
-    'namespace' => 'B8\\Models\\Relations',
-    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\Relations\\HasOneThrough',
-    'implements' => 
-    array (
-    ),
-  ),
   'B8\\Models\\Relations\\MorphMany' => 
   array (
     'type' => 'class',
@@ -158,24 +149,13 @@ namespace WooCommerceSerialNumbers {
     array (
     ),
   ),
-  'B8\\Models\\Term' => 
+  'B8\\Models\\Table' => 
   array (
     'type' => 'class',
-    'classname' => 'Term',
+    'classname' => 'Table',
     'isabstract' => false,
     'namespace' => 'B8\\Models',
-    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\Term',
-    'implements' => 
-    array (
-    ),
-  ),
-  'B8\\Models\\User' => 
-  array (
-    'type' => 'class',
-    'classname' => 'User',
-    'isabstract' => false,
-    'namespace' => 'B8\\Models',
-    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\User',
+    'extends' => 'WooCommerceSerialNumbers\\B8\\Models\\Table',
     'implements' => 
     array (
     ),

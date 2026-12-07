@@ -4,12 +4,13 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit25ae01049e5d373ba6381a4a6c433fb3
+class ComposerStaticInit55937d7b2e74c3812a5eec7113491493
 {
     public static $prefixLengthsPsr4 = array (
         'W' =>
         array (
             'WooCommerceSerialNumbers\\Lib\\' => 29,
+            'WooCommerceSerialNumbers\\B8\\Models\\PHPStan\\' => 43,
             'WooCommerceSerialNumbers\\B8\\Models\\' => 35,
             'WooCommerceSerialNumbers\\' => 25,
         ),
@@ -20,6 +21,10 @@ class ComposerStaticInit25ae01049e5d373ba6381a4a6c433fb3
         array (
             0 => __DIR__ . '/..' . '/pluginever/framework-settings/src',
             1 => __DIR__ . '/..' . '/pluginever/framework-plugin/src',
+        ),
+        'WooCommerceSerialNumbers\\B8\\Models\\PHPStan\\' =>
+        array (
+            0 => __DIR__ . '/..' . '/byteever/models/phpstan',
         ),
         'WooCommerceSerialNumbers\\B8\\Models\\' =>
         array (
@@ -38,9 +43,9 @@ class ComposerStaticInit25ae01049e5d373ba6381a4a6c433fb3
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit25ae01049e5d373ba6381a4a6c433fb3::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit25ae01049e5d373ba6381a4a6c433fb3::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit25ae01049e5d373ba6381a4a6c433fb3::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInit55937d7b2e74c3812a5eec7113491493::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInit55937d7b2e74c3812a5eec7113491493::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInit55937d7b2e74c3812a5eec7113491493::$classMap;
 
         }, null, ClassLoader::class);
     }

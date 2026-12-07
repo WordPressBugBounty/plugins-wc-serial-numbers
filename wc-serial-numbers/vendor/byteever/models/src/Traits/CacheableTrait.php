@@ -6,7 +6,7 @@ defined('ABSPATH') || exit;
 /**
  * Cacheable trait.
  *
- * Provides caching functionality for models.
+ * Provides caching functionality for tables and models.
  *
  * @since 1.0.0
  * @package \B8\Models
@@ -100,9 +100,6 @@ trait CacheableTrait
      */
     public function delete_cache($key): void
     {
-        if (!$this->caching_status) {
-            return;
-        }
         wp_cache_delete($key, $this->cache_group);
     }
     /**
@@ -113,9 +110,6 @@ trait CacheableTrait
      */
     public function flush_cache(): void
     {
-        if (!$this->caching_status) {
-            return;
-        }
         wp_cache_flush_group($this->cache_group);
         wp_cache_set_last_changed($this->cache_group);
         /**
@@ -123,7 +117,7 @@ trait CacheableTrait
          *
          * @since 1.0.0
          *
-         * @param static $model Model object.
+         * @param static $table Table or model object.
          */
         $this->do_action('cache_flushed', $this);
     }

@@ -2,69 +2,34 @@
     "packages": [
         {
             "name": "byteever/models",
-            "version": "1.0.0",
-            "version_normalized": "1.0.0.0",
+            "version": "2.1.2",
+            "version_normalized": "2.1.2.0",
             "source": {
                 "type": "git",
                 "url": "git@github.com:byteever/models.git",
-                "reference": "85fb98c1eac051f592d3842c5cadd0180a3a5a4a"
+                "reference": "93608536a71ece1110d33934dde359eec7ba21d9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/byteever/models/zipball/85fb98c1eac051f592d3842c5cadd0180a3a5a4a",
-                "reference": "85fb98c1eac051f592d3842c5cadd0180a3a5a4a",
+                "url": "https://api.github.com/repos/byteever/models/zipball/93608536a71ece1110d33934dde359eec7ba21d9",
+                "reference": "93608536a71ece1110d33934dde359eec7ba21d9",
                 "shasum": ""
             },
             "require": {
                 "php": ">=7.4"
             },
-            "require-dev": {
-                "byteever/byteever-sniffs": "^1.1.1",
-                "fakerphp/faker": "^1.24",
-                "johnkary/phpunit-speedtrap": "^4.0",
-                "phpstan/php-8-stubs": "^0.4.35",
-                "phpunit/phpunit": "^9.6",
-                "szepeviktor/phpstan-wordpress": "^2.0",
-                "wp-phpunit/wp-phpunit": "^6.8",
-                "yoast/phpunit-polyfills": "^4.0"
-            },
-            "time": "2026-08-08T12:50:41+00:00",
+            "time": "2026-12-02T16:25:47+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
                 "psr-4": {
-                    "WooCommerceSerialNumbers\\B8\\Models\\": "src/"
+                    "WooCommerceSerialNumbers\\B8\\Models\\": "src/",
+                    "WooCommerceSerialNumbers\\B8\\Models\\PHPStan\\": "phpstan/"
                 }
-            },
-            "autoload-dev": {
-                "psr-4": {
-                    "B8\\Models\\Tests\\": "tests/phpunit/"
-                }
-            },
-            "scripts": {
-                "phpcs": [
-                    "php ./vendor/bin/phpcs --standard=phpcs.xml -s -v"
-                ],
-                "phpcbf": [
-                    "php ./vendor/bin/phpcbf --standard=phpcs.xml -v"
-                ],
-                "phpstan": [
-                    "php ./vendor/bin/phpstan analyse --memory-limit=1G"
-                ],
-                "test:setup": [
-                    "bash ./tests/bin/install.sh wordpress_test root root localhost trunk"
-                ],
-                "test": [
-                    "phpunit"
-                ]
             },
             "license": [
-                "GPL-3.0-or-later"
+                "GPL-2.0-or-later"
             ],
-            "support": {
-                "source": "https://github.com/byteever/models/tree/1.0.0",
-                "issues": "https://github.com/byteever/models/issues"
-            },
             "install-path": "../byteever/models"
         },
         {
@@ -96,10 +61,6 @@
             "license": [
                 "GPL-3.0-or-later"
             ],
-            "support": {
-                "source": "https://github.com/pluginever/framework-plugin/tree/trunk",
-                "issues": "https://github.com/pluginever/framework-plugin/issues"
-            },
             "install-path": "../pluginever/framework-plugin"
         },
         {
@@ -131,10 +92,6 @@
             "license": [
                 "GPL-3.0-or-later"
             ],
-            "support": {
-                "source": "https://github.com/pluginever/framework-settings/tree/trunk",
-                "issues": "https://github.com/pluginever/framework-settings/issues"
-            },
             "install-path": "../pluginever/framework-settings"
         }
     ],

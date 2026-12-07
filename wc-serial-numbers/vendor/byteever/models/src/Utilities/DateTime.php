@@ -53,7 +53,7 @@ class DateTime extends \DateTime
         if (false === $dt) {
             return false;
         }
-        return new self($dt->format('Y-m-d H:i:s'), $timezone);
+        return new self($dt->format('Y-m-d H:i:s.u'), $dt->getTimezone());
     }
     /**
      * Create a DateTime instance from a timestamp.
@@ -63,6 +63,7 @@ class DateTime extends \DateTime
      * @param \DateTimeZone|null $timezone  A DateTimeZone object.
      * @return self
      */
+    #[\ReturnTypeWillChange]
     public static function createFromTimestamp($timestamp, $timezone = null): self
     {
         if (null === $timezone) {

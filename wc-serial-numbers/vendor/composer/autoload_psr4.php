@@ -7,6 +7,7 @@ $baseDir = dirname($vendorDir);
 
 return array(
     'WooCommerceSerialNumbers\\Lib\\' => array($vendorDir . '/pluginever/framework-settings/src', $vendorDir . '/pluginever/framework-plugin/src'),
+    'WooCommerceSerialNumbers\\B8\\Models\\PHPStan\\' => array($vendorDir . '/byteever/models/phpstan'),
     'WooCommerceSerialNumbers\\B8\\Models\\' => array($vendorDir . '/byteever/models/src'),
     'WooCommerceSerialNumbers\\' => array($baseDir . '/includes'),
 );

@@ -1,0 +1,5 @@
+services:
+	-
+		class: B8\Models\PHPStan\ScopeMethodsExtension
+		tags:
+			- phpstan.broker.methodsClassReflectionExtension

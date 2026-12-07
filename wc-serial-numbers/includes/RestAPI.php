@@ -72,6 +72,14 @@ class RestAPI {
 						'required' => false,
 						'type'     => 'email',
 					),
+					'instance'   => array(
+						'type'      => 'string',
+						'maxLength' => 200,
+					),
+					'platform'   => array(
+						'type'      => 'string',
+						'maxLength' => 200,
+					),
 				),
 			)
 		);
@@ -96,6 +104,10 @@ class RestAPI {
 					'email'      => array(
 						'required' => false,
 						'type'     => 'email',
+					),
+					'instance'   => array(
+						'type'      => 'string',
+						'maxLength' => 200,
 					),
 				),
 			)

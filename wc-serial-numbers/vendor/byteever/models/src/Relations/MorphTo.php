@@ -15,26 +15,19 @@ defined('ABSPATH') || exit;
 class MorphTo extends Relation
 {
     /**
+     * Whether the relation reads one model instead of a list.
+     *
+     * @since 1.0.0
+     * @var bool
+     */
+    protected $one = true;
+    /**
      * The type column name.
      *
      * @since 1.0.0
      * @var string
      */
     protected $morph_type;
-    /**
-     * The ID column name.
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $morph_id;
-    /**
-     * The owner key on the related model.
-     *
-     * @since 1.0.0
-     * @var string
-     */
-    protected $owner_key;
     /**
      * Create a new morph to relationship instance.
      *
@@ -47,156 +40,85 @@ class MorphTo extends Relation
     public function __construct($child, $morph_type, $morph_id, $owner_key)
     {
         $this->morph_type = $morph_type;
-        $this->morph_id = $morph_id;
-        $this->owner_key = $owner_key;
-        $morph_type_value = $child->get($morph_type);
-        $related_model = null;
-        if (!empty($morph_type_value) && class_exists($morph_type_value) && is_subclass_of($morph_type_value, Model::class)) {
-            $related_model = new $morph_type_value();
-        }
-        parent::__construct($child, $related_model);
+        $related_class = $child->get_morph_class((string) $child->get($morph_type));
+        parent::__construct($child, '' !== $related_class ? new $related_class() : null, $owner_key, $morph_id);
     }
     /**
      * Get the results of the relationship.
      *
      * @since 1.0.0
-     * @return Model|object|null
+     * @return Model|null The related model, or null when the type is not in the morph map.
      */
     public function get()
     {
-        if (!$this->related) {
-            return null;
-        }
-        if (empty($this->parent->get($this->morph_id))) {
-            return null;
-        }
-        return $this->query->first();
+        return $this->related ? parent::get() : null;
     }
     /**
-     * Set the base constraints on the relation query.
+     * Get the count of related models.
      *
      * @since 1.0.0
-     * @return void
+     * @return int The count; 0 when the type is not in the morph map.
      */
-    protected function set_query_constraints(): void
+    public function count(): int
     {
-        if (!$this->related) {
-            return;
-        }
-        $morph_id_value = $this->parent->get($this->morph_id);
-        if (empty($morph_id_value)) {
-            $this->query->where($this->owner_key, '=', null);
-            return;
-        }
-        $this->query->where($this->owner_key, '=', $morph_id_value);
-        $this->query->limit(1);
+        return $this->related ? parent::count() : 0;
     }
     /**
-     * Apply constraints for model creation.
+     * Eager load the relation for the given models, one query per type.
      *
      * @since 1.0.0
-     * @param Model $model The model being created.
-     * @return Model The modified model.
-     */
-    protected function set_foreign_attributes($model): Model
-    {
-        return $model;
-    }
-    /**
-     * Load the relation for given models.
-     *
-     * @since 1.0.0
-     * @param array<int, \WooCommerceSerialNumbers\B8\Models\Model> $models   The array of parent models.
-     * @param string                       $relation The relation name.
+     * @param array<int, Model> $models   The parent models.
+     * @param string            $relation The relation name.
      * @return void
      */
     public function load($models, $relation): void
     {
-        $grouped_keys = array();
+        $keys = array();
         foreach ($models as $model) {
-            $morph_type = $model->get($this->morph_type);
-            $morph_id = $model->get($this->morph_id);
-            if (!empty($morph_type) && !empty($morph_id)) {
-                if (!isset($grouped_keys[$morph_type])) {
-                    $grouped_keys[$morph_type] = array();
-                }
-                $grouped_keys[$morph_type][] = $morph_id;
+            if (!empty($model->get($this->morph_type)) && !empty($model->get($this->parent_column))) {
+                $keys[$model->get($this->morph_type)][] = $model->get($this->parent_column);
             }
         }
-        if (empty($grouped_keys)) {
-            return;
-        }
-        $all_results = array();
-        foreach ($grouped_keys as $morph_type => $ids) {
-            if (class_exists($morph_type) && is_subclass_of($morph_type, Model::class)) {
-                $morph_model = new $morph_type();
-                $results = $morph_model->new_query()->where($this->owner_key, 'IN', array_unique($ids))->get();
-                if (!empty($results)) {
-                    $all_results = array_merge($all_results, $results);
-                }
-            }
-        }
-        $this->match($models, $all_results, $relation);
-    }
-    /**
-     * Match the eagerly loaded results to their parents.
-     *
-     * @since 1.0.0
-     * @param array<int, \WooCommerceSerialNumbers\B8\Models\Model> $models   The array of parent models.
-     * @param array<int, mixed>            $results  The array of related results.
-     * @param string                       $relation The relation name.
-     * @return array<int, \WooCommerceSerialNumbers\B8\Models\Model> The parent models.
-     */
-    protected function match($models, $results, $relation): array
-    {
         $dictionary = array();
-        foreach ($results as $result) {
-            $dictionary[$result->get_object_type()][$result->get($this->owner_key)] = $result;
-        }
-        foreach ($models as $model) {
-            $morph_type = $model->get($this->morph_type);
-            $morph_id = $model->get($this->morph_id);
-            if (isset($dictionary[$morph_type][$morph_id])) {
-                $model->set_relation($relation, $dictionary[$morph_type][$morph_id]);
+        foreach ($keys as $type => $ids) {
+            $class = $this->parent->get_morph_class((string) $type);
+            if ('' !== $class) {
+                foreach ((new $class())->new_query()->limit(0)->where($this->related_column, 'IN', array_unique($ids))->get() as $result) {
+                    $dictionary[$type][(string) $result->get($this->related_column)] = $result;
+                }
             }
         }
-        return $models;
+        foreach ($models as $model) {
+            $model->set_relation($relation, $dictionary[(string) $model->get($this->morph_type)][(string) $model->get($this->parent_column)] ?? null);
+        }
     }
     /**
      * Attach a model to the parent.
      *
      * @since 1.0.0
-     * @param Model|int $id The model instance or ID to attach.
-     * @return Model The parent model.
+     * @param Model|int $ids The model instance or ID to attach.
+     * @return Model
      */
-    public function attach($id): Model
+    public function attach($ids): Model
     {
-        if (is_int($id)) {
-            if (!$this->related) {
-                return $this->parent;
-            }
-            $model = $this->related->find($id);
-            if (!$model) {
-                return $this->parent;
-            }
-        } else {
-            $model = $id;
+        $model = $ids instanceof Model ? $ids : ($this->related ? $this->related->find($ids) : null);
+        if ($model) {
+            $this->parent->set($this->morph_type, $model->get_object_type());
+            $this->parent->set($this->parent_column, $model->get($this->related_column));
         }
-        $this->parent->set($this->morph_type, $model->get_object_type());
-        $this->parent->set($this->morph_id, $model->get($this->owner_key));
         return $this->parent;
     }
     /**
      * Detach a model from the parent.
      *
      * @since 1.0.0
-     * @param Model|int|null $id The model instance or ID to detach.
-     * @return Model The parent model.
+     * @param Model|int|null $ids The model instance or ID to detach.
+     * @return Model
      */
-    public function detach($id = null): Model
+    public function detach($ids = null): Model
     {
         $this->parent->set($this->morph_type, null);
-        $this->parent->set($this->morph_id, null);
+        $this->parent->set($this->parent_column, null);
         return $this->parent;
     }
 }

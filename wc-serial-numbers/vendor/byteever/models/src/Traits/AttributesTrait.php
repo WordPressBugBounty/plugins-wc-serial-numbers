@@ -2,6 +2,7 @@
 
 namespace WooCommerceSerialNumbers\B8\Models\Traits;
 
+use WooCommerceSerialNumbers\B8\Models\Table;
 use WooCommerceSerialNumbers\B8\Models\Utilities\DateUtil;
 use WooCommerceSerialNumbers\B8\Models\Utilities\DateTime;
 use WooCommerceSerialNumbers\B8\Models\Utilities\StringUtil;
@@ -41,7 +42,7 @@ trait AttributesTrait
      * The attributes that should be cast.
      *
      * @example ['is_active' => 'boolean', 'created_at' => 'datetime']
-     * @example ['amount' => 'decimal:2', 'status' => 'string']
+     * @example ['email' => 'email|lower', 'sku' => 'string|upper|limit:32']
      *
      * @since 1.0.0
      * @var array<string, string>
@@ -51,7 +52,7 @@ trait AttributesTrait
      * Validation rules for the model attributes.
      *
      * @example ['email' => 'required|email|unique', 'age' => 'integer|min:18']
-     * @example ['name' => 'required|string|max:255', 'amount' => 'numeric|min:0']
+     * @example ['name' => 'required|string|max_length:255', 'amount' => 'numeric|min:0']
      *
      * @since 1.0.0
      * @var array<string, string>
@@ -142,7 +143,7 @@ trait AttributesTrait
      */
     public function register_meta(string $key, array $args = array()): self
     {
-        if (in_array($key, $this->columns, true) || array_key_exists($key, $this->metadata)) {
+        if (isset($this->columns[$key]) || array_key_exists($key, $this->metadata)) {
             return $this;
         }
         $args = wp_parse_args($args, array('default' => null, 'cast' => null, 'rules' => null, 'public' => true));
@@ -212,6 +213,7 @@ trait AttributesTrait
     public function get_original($key = null, $fallback = null)
     {
         if (!is_null($key)) {
+            $key = $this->resolve_alias($key);
             return array_key_exists($key, $this->original) ? $this->original[$key] : $fallback;
         }
         return $this->original;
@@ -224,7 +226,7 @@ trait AttributesTrait
      */
     public function sync_original(): self
     {
-        $this->original = array_merge($this->metadata, $this->attributes);
+        $this->original = array_map(static fn($value) => is_object($value) ? clone $value : $value, array_merge($this->metadata, $this->attributes));
         return $this;
     }
     /**
@@ -257,17 +259,24 @@ trait AttributesTrait
         if (is_null($key)) {
             return count($this->get_changes()) > 0;
         }
+        $key = $this->resolve_alias($key);
         if (!array_key_exists($key, $this->original)) {
             return true;
         }
         $current = array_key_exists($key, $this->get_attributes()) ? $this->get_attributes()[$key] : null;
         $original = array_key_exists($key, $this->original) ? $this->original[$key] : null;
+        if ($current instanceof \DateTimeInterface && $original instanceof \DateTimeInterface) {
+            return $current->format('U.u') !== $original->format('U.u');
+        }
+        if (is_object($current) && is_object($original)) {
+            return maybe_serialize($current) !== maybe_serialize($original);
+        }
         if ($current === $original) {
             return false;
         } elseif (is_null($current)) {
             return true;
-        } elseif (is_numeric($current) && is_numeric($original) && strcmp((string) $current, (string) $original) !== 0) {
-            return true;
+        } elseif (is_numeric($current) && is_numeric($original)) {
+            return strcmp((string) $current, (string) $original) !== 0;
         }
         return $this->cast($key, $current) !== $this->cast($key, $original);
     }
@@ -280,6 +289,30 @@ trait AttributesTrait
     public function get_casts(): array
     {
         return $this->casts;
+    }
+    /**
+     * Get the wpdb placeholder for a column from its declared cast, never from a value.
+     *
+     * @since 1.0.0
+     * @param string $key Column or attribute name.
+     * @return string One of %d, %f or %s.
+     */
+    public function get_placeholder(string $key): string
+    {
+        $key = $this->resolve_alias($key);
+        foreach (explode('|', (string) ($this->casts[$key] ?? '')) as $rule) {
+            switch (strtolower(trim(explode(':', $rule, 2)[0]))) {
+                case 'integer':
+                case 'int':
+                case 'absint':
+                case 'boolean':
+                case 'tinyint':
+                    return '%d';
+                case 'number':
+                    return '%f';
+            }
+        }
+        return parent::get_placeholder($key);
     }
     /**
      * Set the casts for the model.
@@ -431,9 +464,9 @@ trait AttributesTrait
      *
      * @param string|array<string, mixed>      $key   The attribute key.
      * @param mixed                            $value The value to cast.
-     * @param string|array<string, mixed>|null $rule  The validation rule to apply (optional).
+     * @param string|array<string, mixed>|null $rule  Optional. Cast chain to apply instead of the declared one.
      *
-     * @return mixed
+     * @return mixed The cast value.
      */
     public function cast($key, $value = null, $rule = null)
     {
@@ -462,17 +495,16 @@ trait AttributesTrait
                 $parameters = array_map('trim', explode(',', $params_string));
             }
             switch ($rule_item) {
-                case 'int':
                 case 'integer':
+                case 'int':
                     $value = (int) $value;
                     break;
-                case 'real':
-                case 'float':
-                case 'double':
+                case 'absint':
+                    $value = absint($value);
+                    break;
                 case 'number':
                     $value = (float) $value;
                     break;
-                case 'bool':
                 case 'boolean':
                     $value = (bool) filter_var($value, FILTER_VALIDATE_BOOLEAN);
                     break;
@@ -480,77 +512,82 @@ trait AttributesTrait
                     $value = filter_var($value, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
                     break;
                 case 'object':
-                case 'json':
-                    $value = (object) maybe_unserialize($value);
+                    $value = is_array($value) || is_object($value) ? (object) $value : $value;
                     break;
                 case 'array':
-                    $value = (array) maybe_unserialize($value);
+                    $value = (array) $value;
                     break;
                 case 'date':
-                    $value = DateUtil::is_valid((string) $value, 'Y-m-d') ? $value : null;
+                    $value = $value instanceof \DateTimeInterface ? $value->format('Y-m-d') : (DateUtil::is_valid((string) $value, 'Y-m-d') ? $value : null);
                     break;
                 case 'time':
-                    $value = DateUtil::is_valid((string) $value, 'H:i:s') ? $value : null;
+                    $value = $value instanceof \DateTimeInterface ? $value->format('H:i:s') : (DateUtil::is_valid((string) $value, 'H:i:s') ? $value : null);
                     break;
                 case 'datetime':
                     if ($value instanceof \DateTimeInterface) {
                         break;
                     }
-                    $value = DateUtil::is_valid((string) $value, 'Y-m-d H:i:s') ? DateTime::createFromFormat('Y-m-d H:i:s', $value) : null;
+                    $date = DateTime::createFromFormat('Y-m-d H:i:s', (string) $value);
+                    $value = $date && $date->format('Y-m-d H:i:s') === $value ? $date : null;
                     break;
                 case 'textarea':
                     $value = sanitize_textarea_field($value);
                     break;
-                case 'email':
-                    $value = strtolower(sanitize_email($value));
-                    break;
-                case 'url':
-                case 'sanitize_url':
-                    $value = esc_url_raw($value);
-                    break;
-                case 'key':
-                case 'sanitize_key':
-                    $value = sanitize_key($value);
-                    break;
-                case 'filename':
-                    $value = sanitize_file_name($value);
-                    break;
-                case 'slug':
-                    $value = sanitize_title_with_dashes($value);
-                    break;
-                case 'title':
-                case 'sanitize_title':
-                    $value = sanitize_title($value);
+                case 'html':
+                    $value = is_scalar($value) ? wp_kses_post((string) $value) : '';
                     break;
                 case 'strip_tags':
                     $value = wp_strip_all_tags($value);
                     break;
+                case 'email':
+                    $value = is_string($value) ? sanitize_email($value) : '';
+                    break;
+                case 'url':
+                    $value = is_string($value) ? sanitize_url($value) : '';
+                    break;
+                case 'key':
+                    $value = sanitize_key($value);
+                    break;
+                case 'slug':
+                    $value = is_scalar($value) ? sanitize_title((string) $value) : '';
+                    break;
+                case 'file_name':
+                    $value = is_scalar($value) ? sanitize_file_name((string) $value) : '';
+                    break;
+                case 'user':
+                    $value = sanitize_user($value);
+                    break;
+                case 'html_class':
+                    $value = sanitize_html_class($value);
+                    break;
+                case 'hex_color':
+                    $value = is_scalar($value) ? (string) sanitize_hex_color((string) $value) : '';
+                    break;
+                case 'mime_type':
+                    $value = sanitize_mime_type($value);
+                    break;
+                case 'id_list':
+                    $value = implode(',', wp_parse_id_list($value));
+                    break;
+                case 'list':
+                    $value = implode(',', wp_parse_list($value));
+                    break;
                 case 'trim':
                     $value = trim((string) $value);
                     break;
+                case 'nullable':
+                    if ('' === $value) {
+                        return null;
+                    }
+                    break;
+                case 'collapse_ws':
+                    $value = preg_replace('/\s+/', ' ', trim((string) $value));
+                    break;
                 case 'lower':
-                case 'lowercase':
                     $value = strtolower((string) $value);
                     break;
                 case 'upper':
-                case 'uppercase':
                     $value = strtoupper((string) $value);
-                    break;
-                case 'ucfirst':
-                    $value = ucfirst(strtolower((string) $value));
-                    break;
-                case 'ucwords':
-                case 'title_case':
-                    $value = ucwords(strtolower((string) $value));
-                    break;
-                case 'esc_html':
-                    $value = esc_html($value);
-                    break;
-                case 'attr':
-                    $value = esc_attr($value);
-                    break;
-                case 'html':
-                    $value = wp_kses_post($value);
                     break;
                 case 'alpha':
                     $value = preg_replace('/[^a-zA-Z]/', '', (string) $value);
@@ -564,34 +601,17 @@ trait AttributesTrait
                 case 'numeric':
                     $value = preg_replace('/[^0-9.-]/', '', (string) $value);
                     break;
-                case 'collapse_ws':
-                    $value = trim((string) $value);
-                    $value = preg_replace('/\s+/', ' ', $value);
-                    break;
                 case 'limit':
                     $value = StringUtil::limit_string_value((string) $value, $parameters);
                     break;
-                case 'pad':
-                    $value = StringUtil::pad_string_value((string) $value, $parameters);
+                case 'fn':
+                    $callback = $parameters[0] ?? '';
+                    $value = is_callable($callback) ? call_user_func($callback, $value) : $this->cast($key, $value, 'string');
                     break;
-                case 'id_list':
-                    $value = wp_parse_id_list($value);
-                    $value = implode(',', $value);
-                    break;
-                case 'list':
-                    $value = wp_parse_list($value);
-                    $value = implode(',', $value);
-                    break;
-                case 'hash':
-                    $algo = $parameters[0] ?? 'sha256';
-                    $salt = $parameters[1] ?? '';
-                    $value = hash($algo, $salt . (string) $value);
-                    break;
+                case 'string':
                 case 'text':
                 default:
-                    if (is_callable($rule_item)) {
-                        $value = call_user_func($rule_item, $value);
-                    } elseif (is_array($value)) {
+                    if (is_array($value)) {
                         $value = map_deep($value, 'sanitize_text_field');
                     } else {
                         $value = is_scalar($value) ? sanitize_text_field((string) $value) : $value;
@@ -641,6 +661,7 @@ trait AttributesTrait
                 } else {
                     $rule_name = $rule;
                 }
+                $parameters = 'unique' === $rule_name && empty($parameters) ? array($attribute) : $parameters;
                 if (!$this->validate_value($rule_name, $value, $parameters)) {
                     $attribute_name = preg_replace('/[^a-zA-Z0-9 ]+/', ' ', $attribute);
                     $attribute_name = preg_replace('/\s+/', ' ', trim((string) $attribute_name));
@@ -657,7 +678,7 @@ trait AttributesTrait
         }
         $error = new \WP_Error();
         foreach ($errors as $err) {
-            $error->add('validation_error', $err);
+            $error->add('validation_error', $err, array('status' => 400));
         }
         return $error;
     }
@@ -691,7 +712,7 @@ trait AttributesTrait
                 $result = is_bool($value) || in_array($value, array(0, 1, '0', '1', 'true', 'false', 'on', 'off', 'yes', 'no'), true);
                 break;
             case 'email':
-                $result = false !== is_email($value);
+                $result = is_string($value) && false !== is_email($value);
                 break;
             case 'url':
                 $result = filter_var($value, FILTER_VALIDATE_URL) !== false;
@@ -703,19 +724,31 @@ trait AttributesTrait
                 $result = DateUtil::is_valid($value, 'Y-m-d H:i:s');
                 break;
             case 'min':
-                $result = $this->validate_min_value($value, $parameters);
+                $result = isset($parameters[0]) && is_numeric($value) && (float) $value >= (float) $parameters[0];
                 break;
             case 'max':
-                $result = $this->validate_max_value($value, $parameters);
+                $result = isset($parameters[0]) && is_numeric($value) && (float) $value <= (float) $parameters[0];
                 break;
             case 'between':
-                $result = isset($parameters[0], $parameters[1]) && $this->validate_min_value($value, array($parameters[0])) && $this->validate_max_value($value, array($parameters[1]));
+                $result = isset($parameters[0], $parameters[1]) && is_numeric($value) && (float) $value >= (float) $parameters[0] && (float) $value <= (float) $parameters[1];
+                break;
+            case 'min_length':
+                $result = isset($parameters[0]) && is_string($value) && mb_strlen($value) >= (int) $parameters[0];
+                break;
+            case 'max_length':
+                $result = isset($parameters[0]) && is_string($value) && mb_strlen($value) <= (int) $parameters[0];
+                break;
+            case 'min_items':
+                $result = isset($parameters[0]) && is_array($value) && count($value) >= (int) $parameters[0];
+                break;
+            case 'max_items':
+                $result = isset($parameters[0]) && is_array($value) && count($value) <= (int) $parameters[0];
                 break;
             case 'in':
-                $result = in_array($value, $parameters, true);
+                $result = is_scalar($value) && in_array((string) $value, $parameters, true);
                 break;
             case 'not_in':
-                $result = !in_array($value, $parameters, true);
+                $result = !is_scalar($value) || !in_array((string) $value, $parameters, true);
                 break;
             case 'same':
                 $result = isset($parameters[0]) ? $this->get($parameters[0]) === $value : false;
@@ -774,24 +807,16 @@ trait AttributesTrait
         if (empty($fields)) {
             return false;
         }
-        $table = $this->get_table();
-        $primary_key = $this->get_primary_key();
-        $field = sanitize_text_field($fields[0]);
-        $where = $wpdb->prepare("`{$field}` = %s", $value);
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Field name is sanitized above.
+        $where = $wpdb->prepare('%i = %s', $fields[0], $value);
         for ($i = 1, $count = count($fields); $i < $count; $i++) {
-            $scope = sanitize_text_field($fields[$i]);
-            $where .= $wpdb->prepare(" AND `{$scope}` = %s", $this->get($scope));
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Field name is sanitized above.
+            $where .= $wpdb->prepare(' AND %i = %s', $fields[$i], $this->get($fields[$i]));
         }
         if ($this->exists()) {
-            $where .= $wpdb->prepare(" AND `{$primary_key}` != %s", $this->get_key_value());
-            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Primary key is a model property.
+            $where .= $wpdb->prepare(' AND %i != %s', $this->get_primary_key(), $this->get_key_value());
         }
-        $query = "SELECT COUNT(*) FROM `{$wpdb->prefix}{$table}` WHERE {$where}";
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Built from prepared clauses above.
+        $query = $wpdb->prepare('SELECT COUNT(*) FROM %i WHERE ', $this->get_table_name()) . $where;
         $count = $wpdb->get_var($query);
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Query built from prepared clauses above.
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Assembled from the prepared fragments above.
         return 0 === (int) $count;
     }
     /**
@@ -810,67 +835,13 @@ trait AttributesTrait
         }
         if (count($parameters) === 1) {
             $table = $this->get_table();
-            $column = sanitize_text_field($parameters[0]);
+            $column = $parameters[0];
         } else {
-            $table = sanitize_text_field($parameters[0]);
-            $column = sanitize_text_field($parameters[1]);
+            $table = $parameters[0];
+            $column = $parameters[1];
         }
-        $value = sanitize_text_field($value);
-        $query = $wpdb->prepare("SELECT COUNT(*) FROM `{$wpdb->prefix}{$table}` WHERE `{$column}` = %s", $value);
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table and column names are sanitized.
-        $count = $wpdb->get_var($query);
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Query prepared above.
+        $count = $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE %i = %s', (new Table($table))->get_table_name(), $column, sanitize_text_field($value)));
         return 0 < $count;
-    }
-    /**
-     * Validate if a value meets minimum requirements.
-     *
-     * @since 1.0.0
-     * @param mixed              $value      The value to validate.
-     * @param array<int, string> $parameters Rule parameters.
-     * @return bool True if validation passes, false otherwise.
-     */
-    protected function validate_min_value($value, $parameters): bool
-    {
-        if (!isset($parameters[0])) {
-            return false;
-        }
-        $min = (float) $parameters[0];
-        if (is_string($value)) {
-            return $min <= mb_strlen($value);
-        }
-        if (is_numeric($value)) {
-            return $min <= (float) $value;
-        }
-        if (is_array($value)) {
-            return $min <= count($value);
-        }
-        return false;
-    }
-    /**
-     * Validate if a value meets maximum requirements.
-     *
-     * @since 1.0.0
-     * @param mixed              $value      The value to validate.
-     * @param array<int, string> $parameters Rule parameters.
-     * @return bool True if validation passes, false otherwise.
-     */
-    protected function validate_max_value($value, $parameters): bool
-    {
-        if (!isset($parameters[0])) {
-            return false;
-        }
-        $max = (float) $parameters[0];
-        if (is_string($value)) {
-            return $max >= mb_strlen($value);
-        }
-        if (is_numeric($value)) {
-            return $max >= (float) $value;
-        }
-        if (is_array($value)) {
-            return $max >= count($value);
-        }
-        return false;
     }
     /**
      * Get validation error messages for the supported rules.
@@ -880,7 +851,7 @@ trait AttributesTrait
      */
     protected function get_validation_messages(): array
     {
-        return array('required' => 'The %s is required.', 'string' => 'The %s must be a string.', 'integer' => 'The %s must be an integer.', 'int' => 'The %s must be an integer.', 'numeric' => 'The %s must be a number.', 'boolean' => 'The %s must be true or false.', 'bool' => 'The %s must be true or false.', 'email' => 'The %s must be a valid email address.', 'url' => 'The %s must be a valid URL.', 'date' => 'The %s is not a valid date.', 'datetime' => 'The %s is not a valid datetime.', 'min' => 'The %s must be at least %s.', 'max' => 'The %s may not be greater than %s.', 'between' => 'The %s must be between %s and %s.', 'in' => 'The selected %s is invalid.', 'not_in' => 'The selected %s is invalid.', 'same' => 'The %s and %s must match.', 'different' => 'The %s and %s must be different.', 'unique' => 'The %s has already been taken.', 'exists' => 'The selected %s does not exist.');
+        return array('required' => 'The %s is required.', 'string' => 'The %s must be a string.', 'integer' => 'The %s must be an integer.', 'int' => 'The %s must be an integer.', 'numeric' => 'The %s must be a number.', 'boolean' => 'The %s must be true or false.', 'bool' => 'The %s must be true or false.', 'email' => 'The %s must be a valid email address.', 'url' => 'The %s must be a valid URL.', 'date' => 'The %s is not a valid date.', 'datetime' => 'The %s is not a valid datetime.', 'min' => 'The %s must be at least %s.', 'max' => 'The %s may not be greater than %s.', 'between' => 'The %s must be between %s and %s.', 'min_length' => 'The %s must be at least %s characters.', 'max_length' => 'The %s may not be greater than %s characters.', 'min_items' => 'The %s must have at least %s items.', 'max_items' => 'The %s may not have more than %s items.', 'in' => 'The selected %s is invalid.', 'not_in' => 'The selected %s is invalid.', 'same' => 'The %s and %s must match.', 'different' => 'The %s and %s must be different.', 'unique' => 'The %s has already been taken.', 'exists' => 'The selected %s does not exist.');
     }
     /**
      * Set the author of the model if applicable.
@@ -932,8 +903,8 @@ trait AttributesTrait
             return $value;
         }
         if (is_object($value)) {
-            if ($value instanceof \DateTime) {
-                return $value->format('Y-m-d H:i:s');
+            if ($value instanceof \DateTimeInterface) {
+                return gmdate('Y-m-d H:i:s', $value->getTimestamp());
             }
             if (method_exists($value, 'to_array')) {
                 return $value->to_array();
