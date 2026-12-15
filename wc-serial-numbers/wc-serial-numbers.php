@@ -3,9 +3,9 @@
  * Plugin Name:          Serial Numbers
  * Plugin URI:           https://pluginever.com/plugins/woocommerce-serial-numbers-pro/
  * Description:          Sell and manage license keys, serial numbers, and secret keys easily within your WooCommerce store.
- * Version:              2.4.0
+ * Version:              2.4.1
  * Requires at least:    5.2
- * Tested up to:         7.1
+ * Tested up to:         7.2
  * Requires PHP:         7.4
  * Author:               PluginEver
  * Author URI:           https://pluginever.com/

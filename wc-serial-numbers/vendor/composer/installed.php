@@ -3,7 +3,7 @@
         'name' => 'pluginever/wc-serial-numbers',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => 'ed3cb2a2a381ff2176e3a7bff99ed833278a3903',
+        'reference' => '9e7813d8e177222e7f26d42d4bad1fb3aafc2bdf',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -40,7 +40,7 @@
         'pluginever/wc-serial-numbers' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => 'ed3cb2a2a381ff2176e3a7bff99ed833278a3903',
+            'reference' => '9e7813d8e177222e7f26d42d4bad1fb3aafc2bdf',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

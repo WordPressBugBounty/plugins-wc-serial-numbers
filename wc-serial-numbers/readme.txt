@@ -1,8 +1,8 @@
 === Serial Numbers - Ultimate License Manager for Selling, Licensing & Securely Delivering Digital Content with WooCommerce ===
 Contributors: pluginever, manikmist09
 Tags: license, license manager, serial number, serial key, woocommerce
-Tested up to: 7.1
-Stable tag: 2.4.0
+Tested up to: 7.2
+Stable tag: 2.4.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -250,6 +250,9 @@ Yes, you are always welcome to [provide suggestions](https://github.com/pluginev
 10. Order Notification Email with Keys
 
 == Changelog ==
+= 2.4.1 (14th December 2026) =
+* Compatibility: Checked compatibility with the latest versions of WordPress and WooCommerce.
+
 = 2.4.0 (7th December 2026) =
 * Fix: Improved data protection and serial key encryption.
 * Fix: Restored serial key and activation management.
